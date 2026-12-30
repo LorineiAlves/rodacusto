@@ -167,13 +167,16 @@
   }
 
   function secPostos(vs, p) {
-    const l = N.postos(vs, p.ini, p.fim).filter((x) => x.n > 1);
+    const todos = N.postos(vs, p.ini, p.fim), sem = todos.find((x) => !x.posto);
+    // Os sem identificação vão no fim: podem ser vários postos, então não entram na classificação.
+    const l = [...todos.filter((x) => x.posto && x.n > 1).slice(0, 8), ...(sem ? [sem] : [])];
     if (!l.length) return '';
+    const cidades = (x) => Object.entries(x.cidades).sort((a, b) => b[1] - a[1]).map(([c, n]) => `${c || 'sem cidade'}: ${n}`).join(', ');
     return `<section class="cartao meia"><h2>Postos mais baratos para você</h2><p class="sub">Preço do litro comparado à sua média na mesma época, com o mesmo combustível</p>
-      ${tabela([['Posto'], ['Visitas', 1], ['Preço', 1], ['Último litro', 1]], l.slice(0, 8).map((x) => [`${esc(x.posto)}<small>${esc(x.cidade)}</small>`, x.n,
+      ${tabela([['Posto'], ['Visitas', 1], ['Preço', 1], ['Último litro', 1]], l.map((x) => [x.posto ? `${esc(x.posto)}<small>${esc(x.cidade)}</small>` : `<i>Sem identificação</i><small>${esc(cidades(x))}</small>`, x.n,
         Math.abs(x.dif) < 0.0005 ? 'na média' : `<span class="${x.dif < 0 ? 'bom' : 'ruim'}">${f1.format(Math.abs(x.dif) * 100)}% ${x.dif < 0 ? 'abaixo' : 'acima'}</span>`,
         `${reais2(x.ultimo.preco)}<small>${x.ultimo.combustivel}, ${mesAno(x.ultimo.data)}</small>`]))}
-      <p class="nota">Só entram postos com nome e pelo menos 2 visitas.</p></section>`;
+      <p class="nota">Postos com nome aparecem a partir de 2 visitas.${sem ? ' "Sem identificação" pode juntar vários postos. Para dar nome a eles, busque "sem identificação" nos registros e toque em cada um.' : ''}</p></section>`;
   }
 
   function secConferir(vs) {
@@ -187,16 +190,16 @@
   }
 
   function linhasRegistros(vs, p) {
-    const q = N.semAcento(busca);
+    const q = N.semAcento(busca).replace(/[^a-z0-9,.]+/g, ' ').trim(); // compara pelo começo das palavras; a busca olha todo o histórico, não só o período do topo
     return vs.flatMap((v) => [
-      ...v.abastecimentos.map((a) => ({ data: a.data, v, tipo: a.combustivel === 'etanol' ? 'Etanol' : 'Gasolina', desc: a.posto || 'Abastecimento', lista: 'abastecimentos', id: a.id, obs: [f1.format(a.litros) + ' l a ' + reais2(a.preco), a.obs].filter(Boolean).join(' · '), km: a.km, valor: a.valor })),
+      ...v.abastecimentos.map((a) => ({ data: a.data, v, tipo: a.combustivel === 'etanol' ? 'Etanol' : 'Gasolina', desc: a.posto || 'Posto sem identificação', lista: 'abastecimentos', id: a.id, obs: [f1.format(a.litros) + ' l a ' + reais2(a.preco), a.obs].filter(Boolean).join(' · '), km: a.km, valor: a.valor })),
       ...v.despesas.map((d) => ({ data: d.data, v, tipo: d.categoria, lista: 'despesas', id: d.id, desc: d.titulo || d.categoria, obs: d.obs, km: d.km, valor: d.valor })),
-    ]).filter((r) => r.data >= p.ini && r.data <= p.fim && (!q || N.semAcento([r.tipo, r.desc, r.obs, r.v.nome].join(' ')).includes(q))).sort((a, b) => b.data.localeCompare(a.data) || (b.km || 0) - (a.km || 0));
+    ]).filter((r) => (q ? (' ' + N.semAcento([r.tipo, r.desc, r.obs, r.v.nome].join(' ')).replace(/[^a-z0-9,.]+/g, ' ')).includes(' ' + q) : r.data >= p.ini && r.data <= p.fim)).sort((a, b) => b.data.localeCompare(a.data) || (b.km || 0) - (a.km || 0));
   }
   function pintarRegistros() {
     const l = linhasRegistros(escolhidos(), intervalo());
     $('#registros').innerHTML = l.length ? `<ul>${l.map((r) => `<li><button type="button" data-editar="${esc(r.id)}" data-lista="${r.lista}" data-v="${esc(r.v.nome)}"><span><b>${esc(r.desc)}</b><small>${esc([r.tipo, veiculos.length > 1 ? curto(r.v) : '', r.obs].filter(Boolean).join(' · '))}</small></span><span class="n"><b>${reais2(r.valor)}</b><small>${data(r.data)}${r.km ? ' · ' + km(r.km) : ''}</small></span></button></li>`).join('')}</ul>` : '<p>Nenhum registro encontrado.</p>';
-    $('#contagem').textContent = `${l.length} ${l.length === 1 ? 'registro' : 'registros'}, ${reais2(N.soma(l, (r) => r.valor))}`;
+    $('#contagem').textContent = `${l.length} ${l.length === 1 ? 'registro' : 'registros'}, ${reais2(N.soma(l, (r) => r.valor))}, ${busca.trim() ? 'em todo o histórico' : periodo === '12m' ? 'nos últimos 12 meses' : 'em ' + intervalo().texto}`;
   }
 
   // Cartões de meia largura; se sobrar um, ele ocupa a linha toda.
@@ -214,10 +217,10 @@
     document.body.classList.toggle('tem-lancar', !!veiculos.length);
     graficos = [];
     if (!veiculos.length) { $('#painel').innerHTML = '<div class="cartao vazio"><h2>Vamos começar</h2><p>Traga seu histórico do Fuelio ou de um backup do RodaCusto, ou cadastre um veículo do zero.</p><p class="acoes"><button type="button" data-acao="arquivo" class="principal">Escolher arquivo</button><button type="button" data-acao="veiculo">Cadastrar veículo</button></p></div>'; return; }
-    const secRegistros = `<section class="cartao"><div class="cabeca"><div><h2>Registros</h2><p class="sub" id="contagem"></p></div><input class="busca" type="search" placeholder="Buscar: óleo, pneu, posto…" aria-label="Buscar nos registros" value="${esc(busca)}"></div><p class="nota" style="margin:0 0 8px">Toque em um registro para editar ou apagar.</p><div class="lista" id="registros"></div></section>`;
+    const secRegistros = `<section class="cartao"><div class="cabeca"><div><h2>Registros</h2><p class="sub" id="contagem"></p></div><input class="busca" type="search" placeholder="Buscar em todo o histórico" aria-label="Buscar nos registros" value="${esc(busca)}"></div><p class="nota" style="margin:0 0 8px">Toque em um registro para editar ou apagar.</p><div class="lista" id="registros"></div></section>`;
     if (!analisaveis().length) { $('#painel').innerHTML = '<div class="cartao vazio"><h2>Quase lá</h2><p>Os cálculos aparecem a partir do segundo abastecimento.</p></div>' + secRegistros; pintarRegistros(); return; }
     const vs = analisaveis(), p = intervalo(), rs = vs.map((v) => N.resumo(v, p.ini, p.fim)), t = N.somarResumos(rs);
-    if (!t.gasto && !t.km) { $('#painel').innerHTML = `<div class="cartao vazio"><h2>Sem registros em ${esc(p.texto)}</h2><p>Escolha outro período ou veículo.</p></div>`; return; }
+    if (!t.gasto && !t.km) { $('#painel').innerHTML = `<div class="cartao vazio"><h2>Sem registros: ${esc(p.texto)}</h2><p>Escolha outro período ou veículo.</p></div>`; return; }
     const g = N.serieGastos(vs, p.ini, p.fim), nome = (c) => (g.anual ? c : mesAno(c + '-01'));
     const linhas = vs.map((v) => ({ v, nome: curto(v), cor: cor(v), pontos: N.serieConsumo(v, p.ini, p.fim).map((c) => ({ x: N.dia(c.data), y: c.kml, titulo: data(c.data), extra: N.flex(v) ? [{ nome: 'Com etanol', valor: c.etanol + ' de 5 trechos' }] : [] })) })).filter((l) => l.pontos.length > 1);
     $('#painel').innerHTML = secResumo(rs, t, p) + secAchados(vs, rs, p)

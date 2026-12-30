@@ -288,11 +288,13 @@
     const todos = vs.flatMap((v) => v.abastecimentos).filter((a) => a.preco < 9); // fora gasolina premium
     const mapa = new Map();
     for (const a of todos) {
-      if (!a.posto || a.data < ini || a.data > fim) continue;
+      if (a.data < ini || a.data > fim) continue;
       const vizinhos = todos.filter((b) => b.combustivel === a.combustivel && Math.abs(dia(b.data) - dia(a.data)) <= 45);
-      const chave = a.posto + '|' + a.cidade;
-      if (!mapa.has(chave)) mapa.set(chave, { posto: a.posto, cidade: a.cidade, n: 0, dif: 0, gasto: 0 });
+      // Sem nome: tudo em uma linha só, com posto vazio, contando as cidades.
+      const chave = a.posto ? a.posto + '|' + a.cidade : '';
+      if (!mapa.has(chave)) mapa.set(chave, { posto: a.posto, cidade: a.posto ? a.cidade : '', cidades: {}, n: 0, dif: 0, gasto: 0 });
       const p = mapa.get(chave);
+      p.cidades[a.cidade] = (p.cidades[a.cidade] || 0) + 1;
       p.n++; p.gasto += a.valor; p.dif += a.preco / (soma(vizinhos, (b) => b.preco) / vizinhos.length) - 1;
       p.ultimo = !p.ultimo || a.data > p.ultimo.data ? a : p.ultimo;
     }

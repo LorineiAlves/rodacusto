@@ -100,9 +100,9 @@
       if (!(preco > 0)) return falhar('preco', 'Informe o preço do litro ou os litros.');
       if (!(litros > 0)) return falhar('litros', 'Informe os litros.');
       if (Math.abs(preco * litros - valor) > Math.max(0.5, valor * 0.02)) return falhar('valor', 'Total, preço e litros não combinam. Confira os três.');
-      const igual = ctx.veiculos().flatMap((x) => x.abastecimentos).filter((a) => a.posto === posto && a.cidade).pop();
-      const velho = sessao.registro;
-      r = { ...(velho || {}), data: f.data.value, km, valor, preco, litros, combustivel: sessao.combustivel, posto, cidade: velho && velho.posto === posto ? velho.cidade : posto && igual ? igual.cidade : '', obs: f.obs.value.trim(), perdido: f.perdido.checked };
+      const velho = sessao.registro, iguais = ctx.veiculos().flatMap((x) => x.abastecimentos).filter((a) => a.posto === posto && a.cidade);
+      const igual = (velho && iguais.find((a) => a.cidade === velho.cidade)) || iguais.pop();
+      r = { ...(velho || {}), data: f.data.value, km, valor, preco, litros, combustivel: sessao.combustivel, posto, cidade: velho && velho.posto === posto ? velho.cidade : posto && igual ? igual.cidade : velho && !velho.posto ? velho.cidade : '', obs: f.obs.value.trim(), perdido: f.perdido.checked };
       const p = A.problema(v, r);
       if (p) return falhar(p.campo, p.texto);
     } else r = { ...(sessao.registro || {}), data: f.data.value, categoria: f.categoria.value, titulo: f.titulo.value.trim(), valor, km, obs: f.obs.value.trim() };

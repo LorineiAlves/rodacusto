@@ -110,3 +110,10 @@ test('recusa arquivo desconhecido e soma meses no fim do mês', () => {
   assert.equal(N.maisMeses('2026-01-31', 1), '2026-02-28');
   assert.equal(N.maisMeses('2026-03-15', -12), '2025-03-15');
 });
+
+test('postos: junta os sem identificação em uma linha, contando cidades', () => {
+  const l = N.postos([N.lerArquivo(TXT)], '2026-01-01', '2026-12-31'), sem = l.find((p) => !p.posto);
+  assert.equal(sem.n, 2);
+  assert.deepEqual(sem.cidades, { '': 1, 'Cidade A': 1 });
+  assert.equal(l.find((p) => p.posto === 'Posto X').n, 1);
+});
