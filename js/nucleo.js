@@ -85,7 +85,7 @@
 
   function lerDespesa(b, v) {
     const [categoria, data, ...resto] = b;
-    const titulo = /^R\$ /.test(resto[0]) ? '' : resto.shift();
+    const titulo = /^R\$\s/.test(resto[0]) ? '' : resto.shift();
     const d = { data: dataIso(data), categoria, titulo, valor: numero(resto.shift()), km: null, obs: '' };
     if (resto.length && /^[\d.]+ km$/.test(resto[0])) d.km = numero(resto.shift());
     d.obs = resto.join(' ');

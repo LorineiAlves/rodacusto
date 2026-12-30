@@ -38,7 +38,7 @@ test('relatório parcial não apaga o histórico; antigo é recusado', () => {
   assert.equal(v.abastecimentos[2].perdido, true);
   assert.equal(v.despesas.length, 1);
   const antigo = fuelio(); antigo.abastecimentos = antigo.abastecimentos.slice(0, 1);
-  assert.throws(() => A.comFuelio(inicial().veiculos[0], antigo), /mais antigo/);
+  assert.throws(() => A.comFuelio(inicial().veiculos[0], antigo), /Nada novo/);
 });
 
 test('juntar celular e PC: soma novos, vale o mais recente, respeita apagados, em qualquer ordem', () => {
@@ -80,4 +80,22 @@ test('desconfia de odômetro muito fora do esperado', () => {
   assert.match(A.suspeito(v, { data: '2026-02-01', km: 225400 }), /longe do esperado/);
   assert.equal(A.suspeito(v, { data: '2026-02-01', km: 2500 }), null);
   assert.equal(A.suspeito(v, { data: '2026-02-01', km: null }), null);
+});
+
+test('importar períodos em qualquer ordem não duplica nem perde', () => {
+  const so = (f) => { const x = fuelio(); x.abastecimentos = x.abastecimentos.filter(f); x.despesas = x.despesas.filter(f); return x; };
+  const recente = A.normalizar(so((r) => r.data >= '2026-01-10')), junto = A.comFuelio(recente, so((r) => r.data < '2026-01-10'));
+  assert.deepEqual(junto.abastecimentos.map((a) => a.km), [1000, 1200, 1900]);
+  assert.equal(junto.despesas.length, 1);
+  // sobreposto: o trecho repetido entra uma vez só
+  assert.deepEqual(A.comFuelio(recente, so((r) => r.data <= '2026-01-10')).abastecimentos.map((a) => a.km), [1000, 1200, 1900]);
+  assert.equal(A.comFuelio(junto, fuelio()).abastecimentos.length, 3);
+});
+
+test('despesa lançada aqui e no Fuelio conta uma vez; parecidas e distintas ficam', () => {
+  const d = (titulo, x = {}) => ({ data: '2026-01-25', categoria: 'Serviço', titulo, valor: 40, km: null, obs: '', ...x });
+  const e = A.gravar(inicial(), 'Carro', 'despesas', d('Alinhamento'), 10), f = fuelio();
+  f.despesas.push(d('Alinhamento dianteiro'), d('Balanceamento rodas'));
+  assert.deepEqual(A.comFuelio(e.veiculos[0], f).despesas.map((x) => x.titulo).sort(), ['Alinhamento', 'Balanceamento rodas', 'Óleo']);
+  assert.equal(A.repetida(e.veiculos[0], d('alinhamento')), true);
 });

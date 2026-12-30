@@ -117,3 +117,8 @@ test('postos: junta os sem identificação em uma linha, contando cidades', () =
   assert.deepEqual(sem.cidades, { '': 1, 'Cidade A': 1 });
   assert.equal(l.find((p) => p.posto === 'Posto X').n, 1);
 });
+
+test('despesa sem descrição, com o espaço especial que o Fuelio usa depois de R$', () => {
+  const v = N.lerArquivo(TXT.replace(' - Troca óleo\n - R$ 100,00', ' - R$\u00a0100,00'));
+  assert.deepEqual([v.despesas[0].titulo, v.despesas[0].valor], ['', 100]);
+});

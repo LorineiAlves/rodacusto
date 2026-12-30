@@ -53,6 +53,9 @@
     return { ini: periodo + '-01-01', fim: f > hoje ? hoje : f, texto: periodo };
   }
 
+  // Datas exatas do período, para não haver dúvida do que entra na conta.
+  const faixa = (p) => (periodo === 'tudo' ? 'todo o histórico' : `${mesAno(p.ini)} a ${mesAno(p.fim)}`);
+
   function filtros() {
     const nomes = veiculos.length > 1 ? [['todos', 'Todos'], ...veiculos.map((v) => [v.nome, curto(v)])] : veiculos.map((v) => [v.nome, curto(v)]);
     $('#veiculos').innerHTML = nomes.map(([id, n]) => `<button type="button" data-v="${esc(id)}" aria-pressed="${id === quem || nomes.length === 1}">${esc(n)}</button>`).join('');
@@ -76,7 +79,7 @@
     }
     const consumo = rs.filter((r) => r.nAbast && r.kml).map((r) => `${rs.length > 1 ? esc(curto(r.veiculo)) + ' ' : ''}${f1.format(r.kml)}`);
     return `<section class="cartao resumo">
-      <div class="heroi"><h2>Custo real por km rodado</h2><strong>${t.custoKm === null ? '–' : reais2(t.custoKm)} <small>/km</small></strong>
+      <div class="heroi"><h2>Custo real por km rodado</h2><p>${faixa(p)}</p><strong>${t.custoKm === null ? '–' : reais2(t.custoKm)} <small>/km</small></strong>
       <p>${faltando.length ? `Inclui uma estimativa para os abastecimentos do ${faltando.map((r) => esc(curto(r.veiculo))).join(' e ')} que não foram registrados.` : 'Combustível, manutenção, impostos, seguro e multas.'}</p></div>
       <dl class="numeros">
         <div><dt>Gasto registrado</dt><dd>${reais(t.gasto)}<small>${var_}</small></dd></div>
@@ -162,8 +165,10 @@
   function secSistemas(vs, p) {
     const l = N.porSistema(vs, p.ini, p.fim);
     if (!l.length) return '';
-    return `<section class="cartao meia"><h2>Manutenção por parte do veículo</h2><p class="sub">${reais(N.soma(l, (x) => x.valor))} no período</p>
-      <div class="barras">${l.map((x) => `<span>${x.nome}</span><div style="width:${x.valor / l[0].valor * 100}%"></div><span>${reais(x.valor)}</span>`).join('')}</div></section>`;
+    const itens = vs.flatMap((v) => v.despesas.filter((d) => d.data >= p.ini && d.data <= p.fim && d.valor && N.grupoDespesa(d) === 'manutencao').map((d) => ({ ...d, v }))).sort((a, b) => b.data.localeCompare(a.data));
+    return `<section class="cartao meia"><h2>Manutenção por parte do veículo</h2><p class="sub">${reais(N.soma(l, (x) => x.valor))} em ${itens.length} ${itens.length === 1 ? 'registro' : 'registros'}, ${faixa(p)}</p>
+      <div class="barras">${l.map((x) => `<span>${x.nome}</span><div style="width:${x.valor / l[0].valor * 100}%"></div><span>${reais(x.valor)}</span>`).join('')}</div>
+      <details><summary>Ver os registros somados</summary>${tabela([['Data'], ['Serviço'], ['Valor', 1]], itens.map((d) => [data(d.data), `${esc(d.titulo || d.categoria)}<small>${esc(N.sistemaDespesa(d) + (vs.length > 1 ? ' · ' + curto(d.v) : ''))}</small>`, reais2(d.valor)]))}</details></section>`;
   }
 
   function secPostos(vs, p) {
@@ -197,9 +202,14 @@
     ]).filter((r) => (q ? (' ' + N.semAcento([r.tipo, r.desc, r.obs, r.v.nome].join(' ')).replace(/[^a-z0-9,.]+/g, ' ')).includes(' ' + q) : r.data >= p.ini && r.data <= p.fim)).sort((a, b) => b.data.localeCompare(a.data) || (b.km || 0) - (a.km || 0));
   }
   function pintarRegistros() {
-    const l = linhasRegistros(escolhidos(), intervalo());
-    $('#registros').innerHTML = l.length ? `<ul>${l.map((r) => `<li><button type="button" data-editar="${esc(r.id)}" data-lista="${r.lista}" data-v="${esc(r.v.nome)}"><span><b>${esc(r.desc)}</b><small>${esc([r.tipo, veiculos.length > 1 ? curto(r.v) : '', r.obs].filter(Boolean).join(' · '))}</small></span><span class="n"><b>${reais2(r.valor)}</b><small>${data(r.data)}${r.km ? ' · ' + km(r.km) : ''}</small></span></button></li>`).join('')}</ul>` : '<p>Nenhum registro encontrado.</p>';
-    $('#contagem').textContent = `${l.length} ${l.length === 1 ? 'registro' : 'registros'}, ${reais2(N.soma(l, (r) => r.valor))}, ${busca.trim() ? 'em todo o histórico' : periodo === '12m' ? 'nos últimos 12 meses' : 'em ' + intervalo().texto}`;
+    const p = intervalo(), l = linhasRegistros(escolhidos(), p), buscando = !!busca.trim();
+    const dentro = l.filter((r) => r.data >= p.ini && r.data <= p.fim), fora = l.filter((r) => r.data < p.ini || r.data > p.fim);
+    const item = (r) => `<li><button type="button" data-editar="${esc(r.id)}" data-lista="${r.lista}" data-v="${esc(r.v.nome)}"><span><b>${esc(r.desc)}</b><small>${esc([r.tipo, veiculos.length > 1 ? curto(r.v) : '', r.obs].filter(Boolean).join(' · '))}</small></span><span class="n"><b>${reais2(r.valor)}</b><small>${data(r.data)}${r.km ? ' · ' + km(r.km) : ''}</small></span></button></li>`;
+    const conta = (x) => `${x.length} ${x.length === 1 ? 'registro' : 'registros'}, ${reais2(N.soma(x, (r) => r.valor))}`;
+    // Na busca, separa o que entra nas contas do período do que está fora dele.
+    const grupo = (titulo, x) => (x.length ? `<h3>${titulo}: ${conta(x)}</h3><ul>${x.map(item).join('')}</ul>` : '');
+    $('#registros').innerHTML = !l.length ? '<p>Nenhum registro encontrado.</p>' : buscando && periodo !== 'tudo' ? grupo(`No período (${faixa(p)})`, dentro) + grupo('Fora do período', fora) : `<ul>${l.map(item).join('')}</ul>`;
+    $('#contagem').textContent = `${conta(l)}, ${buscando ? 'em todo o histórico' : faixa(p)}`;
   }
 
   // Cartões de meia largura; se sobrar um, ele ocupa a linha toda.
@@ -224,7 +234,7 @@
     const g = N.serieGastos(vs, p.ini, p.fim), nome = (c) => (g.anual ? c : mesAno(c + '-01'));
     const linhas = vs.map((v) => ({ v, nome: curto(v), cor: cor(v), pontos: N.serieConsumo(v, p.ini, p.fim).map((c) => ({ x: N.dia(c.data), y: c.kml, titulo: data(c.data), extra: N.flex(v) ? [{ nome: 'Com etanol', valor: c.etanol + ' de 5 trechos' }] : [] })) })).filter((l) => l.pontos.length > 1);
     $('#painel').innerHTML = secResumo(rs, t, p) + secAchados(vs, rs, p)
-      + `<section class="cartao larga"><h2>Gastos por ${g.anual ? 'ano' : 'mês'}</h2><p class="sub">Somente valores registrados</p>${legenda(SERIES)}<div id="g-gastos"></div>${numeros([[g.anual ? 'Ano' : 'Mês'], ...SERIES.map((s) => [s.nome, 1]), ['Total', 1]], g.pontos.map((x) => [nome(x.chave), ...SERIES.map((s) => reais2(x[s.id])), reais2(x.combustivel + x.manutencao + x.fixos)]))}</section>`
+      + `<section class="cartao larga"><h2>Gastos por ${g.anual ? 'ano' : 'mês'}</h2><p class="sub">Somente valores registrados, ${faixa(p)}</p>${legenda(SERIES)}<div id="g-gastos"></div>${numeros([[g.anual ? 'Ano' : 'Mês'], ...SERIES.map((s) => [s.nome, 1]), ['Total', 1]], g.pontos.map((x) => [nome(x.chave), ...SERIES.map((s) => reais2(x[s.id])), reais2(x.combustivel + x.manutencao + x.fixos)]))}</section>`
       + secComparar(rs)
       + (linhas.length ? `<section class="cartao"><h2>Consumo ao longo do tempo (km/l)</h2><p class="sub">Média dos últimos 5 trechos, porque um abastecimento parcial isolado engana. Ficam de fora os trechos com abastecimento não registrado.</p>${linhas.length > 1 ? legenda(linhas) : ''}<div id="g-consumo"></div>${numeros([['Data'], ['Veículo'], ['km/l', 1]], linhas.flatMap((l) => l.pontos.map((x) => [x.titulo, esc(l.nome), f1.format(x.y)])))}</section>` : '')
       + secManutencao(vs) + emPares([...vs.map(secFlex), secSistemas(vs, p), secPostos(vs, p)]) + secConferir(vs)

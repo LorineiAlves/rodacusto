@@ -28,23 +28,37 @@
 
   const doFuelio = (v) => LISTAS.flatMap((l) => v[l]).filter((r) => !r.alterado).map((r) => r.data).sort();
 
+  const palavras = (s) => N.semAcento(s).split(/[^a-z0-9]+/).filter((p) => p.length > 3);
+  function mesmo(lista, a, b) {
+    if (a.data !== b.data) return false;
+    if (lista === 'abastecimentos') return a.km === b.km || (a.valor === b.valor && Math.abs(a.km - b.km) <= 50);
+    if (a.valor !== b.valor) return false;
+    const pb = palavras(b.titulo);
+    return N.semAcento(a.titulo) === N.semAcento(b.titulo) || palavras(a.titulo).some((p) => pb.includes(p));
+  }
+
   // Coloca um relatório do Fuelio por cima do que já existe, sem tocar no que foi lançado,
   // editado ou apagado aqui.
   function comFuelio(atual, bruto) {
     const novo = normalizar(bruto);
     if (!atual) return novo;
     const dn = doFuelio(novo), da = doFuelio(atual);
-    if (da.length && (!dn.length || dn[dn.length - 1] < da[da.length - 1])) {
-      const e = new Error(`É mais antigo que os dados atuais, que vão até ${da[da.length - 1].split('-').reverse().join('/')}. Nada foi trocado.`);
+    // Relatório que termina antes do que já temos: só entra o que é anterior ao nosso primeiro
+    // registro. Dentro do período já coberto, vale o relatório mais novo.
+    const antigo = da.length > 0 && dn[dn.length - 1] < da[da.length - 1];
+    if (antigo && !(dn[0] < da[0])) {
+      const e = new Error(`Nada novo: este período já está coberto pelos dados atuais, que vão até ${da[da.length - 1].split('-').reverse().join('/')}.`);
       e.antigo = true; throw e;
     }
     const s = { ...atual, modelo: novo.modelo || atual.modelo };
     for (const lista of LISTAS) {
       const antes = new Map(atual[lista].map((r) => [r.id, r]));
-      const fica = atual[lista].filter((r) => r.alterado || r.data < dn[0]);
+      const fica = atual[lista].filter((r) => antigo || r.alterado || r.data < dn[0]);
       const ids = new Set(fica.map((r) => r.id));
-      const igual = (r) => lista === 'abastecimentos' && fica.some((f) => f.alterado && f.data === r.data && f.km === r.km);
-      const entra = novo[lista].filter((r) => !ids.has(r.id) && !(r.id in atual.apagados) && !igual(r));
+      const meus = fica.filter((r) => r.alterado);
+      // O mesmo registro lançado aqui e no Fuelio conta uma vez; cada um daqui absorve no máximo um.
+      const igual = (r) => { const i = meus.findIndex((m) => mesmo(lista, m, r)); if (i >= 0) meus.splice(i, 1); return i >= 0; };
+      const entra = novo[lista].filter((r) => !(antigo && r.data >= da[0]) && !ids.has(r.id) && !(r.id in atual.apagados) && !igual(r));
       if (entra[0] && antes.has(entra[0].id) && 'perdido' in entra[0]) entra[0].perdido = antes.get(entra[0].id).perdido;
       s[lista] = [...fica, ...entra];
     }
@@ -102,10 +116,18 @@
       return { estado: novo, texto: `Backup juntado: ${conta(novo)} registros no total${dif > 0 ? `, ${dif} novos neste aparelho` : ''}.` };
     }
     const v = N.lerArquivo(texto);
+    // Veículo renomeado no Fuelio: reconhece pelos abastecimentos iguais, para não criar outro.
+    if (!estado.veiculos.some((x) => x.nome === v.nome)) {
+      const chaves = new Set(v.abastecimentos.map((r) => chave('abastecimentos', r)));
+      const dono = estado.veiculos.find((x) => x.abastecimentos.filter((r) => chaves.has(r.id)).length >= Math.max(3, Math.min(x.abastecimentos.length, chaves.size) / 2));
+      if (dono) v.nome = dono.nome;
+    }
     if (!v.abastecimentos.length && !v.despesas.length) throw new Error('O arquivo não tem registros.');
     const removidos = { ...estado.removidos }; delete removidos[v.nome];
     const novo = { ...estado, removidos, veiculos: trocar(estado.veiculos, { ...comFuelio(estado.veiculos.find((x) => x.nome === v.nome), v), ...(v.nome in estado.removidos ? { criado: Date.now() } : {}) }) };
-    return { estado: novo, texto: `Importado do Fuelio: ${v.nome} (${v.abastecimentos.length} abastecimentos, ${v.despesas.length} despesas).` };
+    const ids = (e) => LISTAS.flatMap((l) => ((e.veiculos.find((x) => x.nome === v.nome) || {})[l] || []).map((r) => r.id));
+    const antes = new Set(ids(estado)), novos = ids(novo).filter((i) => !antes.has(i)).length, lidos = v.abastecimentos.length + v.despesas.length;
+    return { estado: novo, texto: `${v.nome}: ${lidos} registros no arquivo, ${novos} ${novos === 1 ? 'novo' : 'novos'}, ${lidos - novos} já existiam ou estavam cobertos (não duplicados).` };
   }
 
   const trocar = (l, v) => (l.some((x) => x.nome === v.nome) ? l.map((x) => (x.nome === v.nome ? v : x)) : [...l, v]);
@@ -151,5 +173,7 @@
     return Math.abs(r.km - esperado) > 3000 ? `${f(r.km)} km está longe do esperado para essa data (perto de ${f(esperado)} km). Confira o veículo e o odômetro.` : null;
   }
 
-  return { suspeito, vazio, normalizar, comFuelio, juntar, gerarBackup, lerBackup, receber, gravar, apagar, novoVeiculo, removerVeiculo, problema, trocar };
+  const repetida = (v, r) => v.despesas.some((d) => d.id !== r.id && d.data === r.data && d.valor === r.valor && N.semAcento(d.titulo) === N.semAcento(r.titulo));
+
+  return { repetida, suspeito, vazio, normalizar, comFuelio, juntar, gerarBackup, lerBackup, receber, gravar, apagar, novoVeiculo, removerVeiculo, problema, trocar };
 });

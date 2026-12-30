@@ -107,8 +107,8 @@
       if (p) return falhar(p.campo, p.texto);
     } else r = { ...(sessao.registro || {}), data: f.data.value, categoria: f.categoria.value, titulo: f.titulo.value.trim(), valor, km, obs: f.obs.value.trim() };
     // Só avisa quando o odômetro ou a data mudou, e aceita se a pessoa confirmar.
-    const velho = sessao.registro, mudou = !velho || velho.km !== r.km || velho.data !== r.data, s = mudou && A.suspeito(v, r), marca = [sessao.nome, r.km, r.data].join('|');
-    if (s && sessao.confirmado !== marca) { sessao.confirmado = marca; return falhar('km', `${s} Se estiver certo, toque em ${velho ? 'Salvar' : 'Lançar'} de novo.`); }
+    const velho = sessao.registro, mudou = !velho || velho.km !== r.km || velho.data !== r.data, s = (!velho && !comb && A.repetida(v, r) && 'Já existe uma despesa igual nesta data.') || (mudou && A.suspeito(v, r)), marca = [sessao.nome, r.km, r.data, r.valor, r.titulo].join('|');
+    if (s && sessao.confirmado !== marca) { sessao.confirmado = marca; return falhar(!velho && !comb && A.repetida(v, r) ? 'titulo' : 'km', `${s} Se estiver certo, toque em ${velho ? 'Salvar' : 'Lançar'} de novo.`); }
     if (ctx.gravar(sessao.nome, sessao.lista, r)) jan.close();
     else $('.erro').textContent = 'O navegador não conseguiu gravar neste aparelho. Libere espaço ou saia do modo anônimo e tente de novo.';
   }
