@@ -129,3 +129,18 @@ test('CSV: preço de etanol vale mais que o "gasolina" sugerido, menos em veícu
   assert.deepEqual(csv(700), ['gasolina', 'etanol']);
   assert.deepEqual(csv(100), ['gasolina', 'gasolina']);
 });
+
+test('ritmo: médias só com intervalos completos, valor habitual, rendimento e próximo', () => {
+  const a = (data, km, valor, valido = true) => ({ data, km, valor, preco: 5, litros: valor / 5, combustivel: 'gasolina', valido });
+  const v = { abastecimentos: [a('2026-01-01', 0, 50), a('2026-01-11', 200, 50), a('2026-01-21', 400, 50, false), a('2026-02-20', 1400, 50), a('2026-03-02', 1600, 50), a('2026-03-10', 1760, 25), a('2026-03-10', 1760, 25)], despesas: [] };
+  const r = N.ritmo(v, '2026-01-01', '2026-12-31', '2026-03-12');
+  assert.deepEqual([r.n, r.usados, r.fora], [6, 4, 1]); // duas compras no mesmo dia = uma parada
+  assert.deepEqual([r.dias.media, r.dias.min, r.dias.max], [9.5, 8, 10]);
+  assert.equal(r.km.media, 190);
+  assert.equal(r.habitual, 50);
+  assert.deepEqual(r.ultimo, { data: '2026-03-10', valor: 50, ha: 2 });
+  assert.deepEqual([r.anterior.km, r.anterior.dias], [160, 8]);
+  assert.equal(r.rende.kml, 19);
+  assert.ok(r.proximo > '2026-03-10');
+  assert.equal(N.ritmo(v, '2020-01-01', '2020-12-31', '2026-03-12'), null);
+});

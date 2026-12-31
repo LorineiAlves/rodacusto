@@ -129,6 +129,40 @@
       <p class="nota">Não inclui a desvalorização do veículo.</p></section>`;
   }
 
+  // Quanto tempo e quantos km dura cada abastecimento.
+  const SEMANA = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+  const nDias = (n) => `${f0.format(n)} ${Math.round(n) === 1 ? 'dia' : 'dias'}`;
+  function secRitmo(v, p) {
+    const r = N.ritmo(v, p.ini, p.fim, hoje); if (!r || (!r.usados && !r.rende)) return '';
+    const usando = emUso(v), a = r.anterior, falta = r.proximo ? N.dia(r.proximo) - N.dia(hoje) : 0;
+    const bloco = (t, n, d) => `<div><dt>${t}</dt><dd>${n}<small>${d}</small></dd></div>`;
+    const l = [
+      bloco('Abastece a cada', r.dias ? nDias(r.dias.media) : '–', r.dias ? `de ${f0.format(r.dias.min)} a ${nDias(r.dias.max)}` : 'sem intervalo completo'),
+      bloco('Roda com cada um', r.km ? km(r.km.media) : '–', r.km ? `de ${f0.format(r.km.min)} a ${km(r.km.max)}` : 'sem intervalo completo'),
+      bloco('Valor habitual', reais(r.habitual), r.habitualVezes ? `${r.habitualVezes} de ${r.n} vezes` : `valor central de ${r.n}`),
+      bloco('Último', r.ultimo.ha === 0 ? 'Hoje' : r.ultimo.ha === 1 ? 'Ontem' : `Há ${nDias(r.ultimo.ha)}`, `${data(r.ultimo.data)}, ${reais2(r.ultimo.valor)}`),
+    ];
+    if (a) l.push(bloco('O anterior rendeu', a.completo ? km(a.km) : '–', a.completo ? `em ${nDias(a.dias)}, ${f1.format(a.kml)} km/l` : 'faltou lançar algum'));
+    if (usando && r.proximo) l.push(bloco('Próximo previsto', falta === 0 ? 'Hoje' : falta < 0 ? `Há ${nDias(-falta)}` : `Em ${nDias(falta)}`, falta < 0 ? `era ${data(r.proximo)}: já abasteceu e falta lançar?` : data(r.proximo)));
+    const notas = [r.fora ? `As médias usam ${r.usados} ${r.usados === 1 ? 'intervalo completo' : 'intervalos completos'}. ${r.fora} ${r.fora === 1 ? 'ficou' : 'ficaram'} de fora porque faltou lançar algum abastecimento.` : '', r.diaSemana ? `Dia em que mais abastece: ${SEMANA[r.diaSemana.dia]} (${r.diaSemana.vezes} de ${r.n}).` : ''].filter(Boolean).join(' ');
+    return `<section class="cartao meia" data-ritmo="${esc(v.nome)}"><h2>Ritmo de abastecimento: ${esc(curto(v))}</h2><p class="sub">Médias de ${faixa(p)}</p>
+      <dl class="numeros">${l.join('')}</dl>
+      ${usando && r.rende ? `<div class="rende"><label class="campo">Quanto rendem (R$)<input inputmode="decimal" value="${r.habitual}"></label><div class="veredito" aria-live="polite"></div></div>` : ''}
+      ${notas ? `<p class="nota">${notas}</p>` : ''}
+      <details><summary>Ver cada abastecimento</summary>${tabela([['Data'], ['Valor', 1], ['Rodou', 1], ['Durou', 1], ['km/l', 1]], [...r.lista].reverse().map((x) => [data(x.data), reais2(x.valor), km(x.km), nDias(x.dias), x.completo ? f1.format(x.kml) : 'faltou lançar']))}</details></section>`;
+  }
+  function ligarRitmo(sec) {
+    const c = sec.querySelector('.rende input'); if (!c) return;
+    const x = N.ritmo(veiculos.find((v) => v.nome === sec.dataset.ritmo), '1990-01-01', hoje, hoje).rende, alvo = sec.querySelector('.veredito');
+    const calc = () => {
+      const s = c.value.trim(), valor = Number(s.includes(',') ? s.replace(/\./g, '').replace(',', '.') : s);
+      if (!(valor > 0)) { alvo.textContent = 'Informe um valor em reais.'; return; }
+      const litros = valor / x.preco, k = litros * x.kml;
+      alvo.innerHTML = `<b>Cerca de ${km(k)}, ${nDias(Math.max(1, k / x.porDia))}</b>${f1.format(litros)} litros de ${x.combustivel} a ${reais2(x.preco)}, fazendo ${f1.format(x.kml)} km/l e rodando ${km(x.porDia)} por dia. Dá ${reais2(x.porDia / x.kml * x.preco)} por dia.`;
+    };
+    c.addEventListener('input', calc); calc();
+  }
+
   function secFlex(v) {
     const x = N.flex(v);
     if (!x) return '';
@@ -242,7 +276,7 @@
     if (!t.gasto && !t.km) { $('#painel').innerHTML = `<div class="cartao vazio"><h2>Sem registros: ${esc(p.texto)}</h2><p>Escolha outro período ou veículo.</p></div>`; return; }
     const g = N.serieGastos(vs, p.ini, p.fim), nome = (c) => (g.anual ? c : mesAno(c + '-01'));
     const linhas = vs.map((v) => ({ v, nome: curto(v), cor: cor(v), pontos: N.serieConsumo(v, p.ini, p.fim).map((c) => ({ x: N.dia(c.data), y: c.kml, titulo: data(c.data), extra: N.flex(v) ? [{ nome: 'Com etanol', valor: c.etanol + ' de 5 trechos' }] : [] })) })).filter((l) => l.pontos.length > 1);
-    $('#painel').innerHTML = secResumo(rs, t, p) + secAchados(vs, rs, p)
+    $('#painel').innerHTML = secResumo(rs, t, p) + secAchados(vs, rs, p) + emPares(vs.map((v) => secRitmo(v, p)))
       + `<section class="cartao larga"><h2>Gastos por ${g.anual ? 'ano' : 'mês'}</h2><p class="sub">Somente valores registrados, ${faixa(p)}</p>${legenda(SERIES)}<div id="g-gastos"></div>${numeros([[g.anual ? 'Ano' : 'Mês'], ...SERIES.map((s) => [s.nome, 1]), ['Total', 1]], g.pontos.map((x) => [nome(x.chave), ...SERIES.map((s) => reais2(x[s.id])), reais2(x.combustivel + x.manutencao + x.fixos)]))}</section>`
       + secComparar(rs)
       + (linhas.length ? `<section class="cartao"><h2>Consumo ao longo do tempo (km/l)</h2><p class="sub">Média dos últimos 5 trechos, porque um abastecimento parcial isolado engana. Ficam de fora os trechos com abastecimento não registrado.</p>${linhas.length > 1 ? legenda(linhas) : ''}<div id="g-consumo"></div>${numeros([['Data'], ['Veículo'], ['km/l', 1]], linhas.flatMap((l) => l.pontos.map((x) => [x.titulo, esc(l.nome), f1.format(x.y)])))}</section>` : '')
@@ -255,6 +289,7 @@
     graficos.forEach((f) => f());
     pintarRegistros();
     document.querySelectorAll('[data-flex]').forEach(ligarFlex);
+    document.querySelectorAll('[data-ritmo]').forEach(ligarRitmo);
     const l = rs.filter((r) => r.custoKm !== null && r.km > 0), comp = $('.comp');
     if (comp) G.ligarDicas(comp, (i) => G.linhasDica(curto(l[i].veiculo), SERIES.map((s) => ({ nome: s.nome, cor: s.cor, valor: reais2(l[i][s.id + 'Km']) + '/km' }))));
   }

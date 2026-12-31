@@ -212,6 +212,47 @@
     return { n: t.length, km, kml: km / soma(t, (x) => x.litros), porKm: soma(t, (x) => x.valor) / km };
   };
 
+  // ---------- ritmo de abastecimento ----------
+  // Paradas do mesmo dia contam como uma. O intervalo vai de uma parada até a próxima e só
+  // entra nas médias se nenhum abastecimento ficou sem lançar nele.
+  function intervalos(v) {
+    const l = [];
+    for (const a of v.abastecimentos) {
+      const u = l[l.length - 1];
+      if (u && u.data === a.data) { u.litros += a.litros; u.valor += a.valor; u.kmFim = a.km; u.completo = u.completo && a.valido; } else l.push({ data: a.data, km0: a.km, kmFim: a.km, litros: a.litros, valor: a.valor, preco: a.preco, combustivel: a.combustivel, completo: a.valido });
+    }
+    const med = mediana(trechos(v).filter((x) => x.valido).map((x) => x.kml));
+    return l.slice(0, -1).map((a, i) => {
+      const b = l[i + 1], km = b.km0 - a.km0, kml = km / a.litros;
+      return { data: a.data, ate: b.data, valor: a.valor, litros: a.litros, preco: a.preco, combustivel: a.combustivel, km, kml, dias: dia(b.data) - dia(a.data), completo: a.completo && km > 0 && med !== null && kml <= med * 2.2 && kml >= med * 0.35 };
+    });
+  }
+
+  function ritmo(v, ini, fim, hoje) {
+    const todos = intervalos(v), l = todos.filter((x) => x.ate >= ini && x.ate <= fim), bons = l.filter((x) => x.completo);
+    const paradas = {}; for (const a of v.abastecimentos) if (a.data >= ini && a.data <= fim) paradas[a.data] = (paradas[a.data] || 0) + a.valor;
+    const valores = Object.values(paradas), n = valores.length;
+    if (!n) return null;
+    const faixa = (c) => (bons.length ? { media: soma(bons, (x) => x[c]) / bons.length, min: Math.min(...bons.map((x) => x[c])), max: Math.max(...bons.map((x) => x[c])) } : null);
+    // Valor habitual: o que mais se repete; sem um claro, a mediana.
+    const vezes = {}; for (const x of valores) vezes[Math.round(x)] = (vezes[Math.round(x)] || 0) + 1;
+    const [comum, q] = Object.entries(vezes).sort((a, b) => b[1] - a[1])[0], repete = q > 1 && q / n >= 0.3;
+    const semana = Array(7).fill(0); for (const d of Object.keys(paradas)) semana[(dia(d) + 4) % 7]++;
+    const pico = Math.max(...semana), ultimo = v.abastecimentos[v.abastecimentos.length - 1];
+    const r = { n, lista: l, usados: bons.length, fora: l.length - bons.length, dias: faixa('dias'), km: faixa('km'), kml: bons.length ? soma(bons, (x) => x.km) / soma(bons, (x) => x.litros) : null,
+      habitual: repete ? Number(comum) : Math.round(mediana(valores)), habitualVezes: repete ? q : 0, diaSemana: n >= 8 && semana.filter((x) => x === pico).length === 1 ? { dia: semana.indexOf(pico), vezes: pico } : null,
+      ultimo: { data: ultimo.data, valor: soma(v.abastecimentos.filter((a) => a.data === ultimo.data), (a) => a.valor), ha: dia(hoje) - dia(ultimo.data) }, anterior: todos[todos.length - 1] || null };
+    // Quanto rende hoje: preço e consumo recentes do último combustível usado.
+    const mesmos = todos.filter((x) => x.completo && x.combustivel === ultimo.combustivel).slice(-10), porDia = kmPorDia(v);
+    if (mesmos.length >= 3 && porDia > 0) {
+      const preco = mediana(v.abastecimentos.filter((a) => a.combustivel === ultimo.combustivel).slice(-3).map((a) => a.preco));
+      r.rende = { preco, kml: soma(mesmos, (x) => x.km) / soma(mesmos, (x) => x.litros), porDia, combustivel: ultimo.combustivel };
+      const litros = soma(v.abastecimentos.filter((a) => a.data === ultimo.data), (a) => a.litros);
+      r.proximo = iso(dia(ultimo.data) + Math.max(1, Math.round((litros * r.rende.kml) / porDia)));
+    }
+    return r;
+  }
+
   // ---------- resumo de um veículo em um período ----------
   function resumo(v, ini, fim) {
     const no = (x) => x.data >= ini && x.data <= fim;
@@ -382,5 +423,5 @@
     return saida;
   }
 
-  return { GRUPOS, serieGastosMeses, anosSemImpostos, lerArquivo, recalcular, deduzirCombustivel, trechos, odometro, resumo, somarResumos, serieGastos, serieConsumo, flex, postos, manutencoes, porSistema, previsaoMes, saudeConsumo, conferir, kmPorDia, grupoDespesa, sistemaDespesa, semAcento, soma, dia, iso, maisMeses };
+  return { GRUPOS, ritmo, serieGastosMeses, anosSemImpostos, lerArquivo, recalcular, deduzirCombustivel, trechos, odometro, resumo, somarResumos, serieGastos, serieConsumo, flex, postos, manutencoes, porSistema, previsaoMes, saudeConsumo, conferir, kmPorDia, grupoDespesa, sistemaDespesa, semAcento, soma, dia, iso, maisMeses };
 });

@@ -21,6 +21,7 @@ O relatório `.txt` precisa ter a seção "Por ano". Placa, apólice e chassi n�
 
 - **Trecho:** distância de um abastecimento até o próximo. Trechos marcados pelo Fuelio como incompletos, ou com consumo impossível para o veículo, ficam fora do consumo médio.
 - **Custo real por km:** combustível por km nos trechos completos, mais manutenção, impostos, seguro e multas divididos pelos km do período. Não inclui desvalorização.
+- **Ritmo de abastecimento:** dias e km de uma parada até a próxima, só com intervalos em que nada ficou sem lançar. A previsão usa preço e consumo recentes e os km por dia dos últimos 6 meses.
 - **Etanol ou gasolina:** o `.txt` não informa o combustível, então ele é deduzido pelo preço do litro (`deduzirCombustivel` em `js/nucleo.js`). O backup `.csv` informa, mas o Fuelio costuma sugerir gasolina: em carro flex, com preço de etanol, vale o preço.
 
 ## Arquivos
