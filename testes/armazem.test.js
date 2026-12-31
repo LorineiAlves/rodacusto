@@ -99,3 +99,36 @@ test('despesa lançada aqui e no Fuelio conta uma vez; parecidas e distintas fic
   assert.deepEqual(A.comFuelio(e.veiculos[0], f).despesas.map((x) => x.titulo).sort(), ['Alinhamento', 'Balanceamento rodas', 'Óleo']);
   assert.equal(A.repetida(e.veiculos[0], d('alinhamento')), true);
 });
+
+test('reabrir o app não desfaz o que foi importado, lançado ou removido', () => {
+  const base = [fuelio()], f = fuelio();
+  f.despesas.push({ data: '2026-01-15', categoria: 'Serviço', titulo: 'Serviço novo', valor: 500, km: 1500, obs: '' });
+  // mesma data final da base, com um registro a mais no meio
+  const e = { ...inicial(), veiculos: [A.comFuelio(inicial().veiculos[0], f)] };
+  assert.equal(A.abrir(e, base, false).veiculos[0].despesas.length, 2);
+  assert.equal(A.abrir(null, base, false).veiculos[0].abastecimentos.length, 3);
+  assert.equal(A.abrir(A.removerVeiculo(e, 'Carro', 9), base, false).veiculos.length, 0);
+  assert.notEqual(A.assinatura(base), A.assinatura([f]));
+});
+
+test('backup automático: o mais novo manda; igual, mais velho ou relatório não desfazem', () => {
+  const ini = A.comFuelio(null, fuelio(), 100), menos = fuelio(); menos.abastecimentos.pop();
+  assert.equal(A.comFuelio(ini, menos, 200).abastecimentos.length, 2); // apagado no Fuelio
+  assert.throws(() => A.comFuelio(ini, menos, 100), /Nada novo/);
+  assert.throws(() => A.comFuelio(ini, menos, 50), /Nada novo/);
+  assert.throws(() => A.comFuelio(ini, menos), /Nada novo/);
+  const mais = fuelio(); mais.despesas.push({ data: '2026-12-01', categoria: 'Serviço', titulo: 'Pneu', valor: 9, km: null, obs: '' });
+  const v = A.comFuelio(ini, mais);
+  assert.deepEqual([v.abastecimentos.length, v.despesas.length], [3, 2]);
+  const e = A.gravar({ ...A.vazio(), veiculos: [ini] }, 'Carro', 'despesas', { data: '2026-01-02', categoria: 'Serviço', titulo: 'Só aqui', valor: 5, km: null, obs: '' });
+  assert.ok(A.comFuelio(e.veiculos[0], menos, 300).despesas.some((d) => d.titulo === 'Só aqui'));
+});
+
+test('desativar guarda os registros, vai no backup e some ao remover', () => {
+  const e = A.ativar(inicial(), 'Carro', false, 10);
+  assert.equal(A.inativo(e, 'Carro'), true);
+  assert.equal(e.veiculos[0].abastecimentos.length, 3);
+  assert.equal(A.inativo(A.juntar(inicial(), A.lerBackup(A.gerarBackup(e))), 'Carro'), true);
+  assert.equal(A.inativo(A.juntar(e, A.ativar(e, 'Carro', true, 20)), 'Carro'), false); // vale a escolha mais recente
+  assert.equal(A.inativo(A.removerVeiculo(e, 'Carro', 30), 'Carro'), false);
+});

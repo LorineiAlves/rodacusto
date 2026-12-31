@@ -90,9 +90,9 @@ test('CSV: usa o tipo do combustível e o campo Missed', () => {
 "Moto","Honda","X","2020"
 "## Log"
 "Data","Odo (km)","Fuel (litres)","Price (optional)","City (optional)","Notes (optional)","Missed","FuelType","VolumePrice"
-"2022-03-01 08:00","900.0","10","50.0",,"","1","101","5.0"
-"2022-02-01 08:00","500.0","10","30.0",,"nota ""x"", y","0","301","3.0"
-"2022-01-01 08:00","300.0","10","50.0",,"","0","101","5.0"
+"2022-03-01 08:00","900.0","10","70.0","Cuiabá - Morada Auto Posto ","","1","101","7.0"
+"2022-02-01 08:00","500.0","10","30.0","Sem nome - ","nota ""x"", y","0","301","3.0"
+"2022-01-01 08:00","300.0","10","60.0","Cuiabá - Sem nome","","0","101","6.0"
 "## CostCategories"
 "CostTypeID","Name"
 "1","Serviço"
@@ -103,6 +103,7 @@ test('CSV: usa o tipo do combustível e o campo Missed', () => {
   assert.deepEqual(v.abastecimentos.map((a) => [a.combustivel, a.valido]), [['gasolina', true], ['etanol', false], ['gasolina', false]]);
   assert.equal(v.abastecimentos[1].obs, 'nota "x", y');
   assert.equal(v.despesas[0].categoria, 'Serviço');
+  assert.deepEqual(v.abastecimentos.map((a) => [a.cidade, a.posto]), [['Cuiabá', ''], ['', ''], ['Cuiabá', 'Morada Auto Posto']]);
 });
 
 test('recusa arquivo desconhecido e soma meses no fim do mês', () => {
@@ -121,4 +122,10 @@ test('postos: junta os sem identificação em uma linha, contando cidades', () =
 test('despesa sem descrição, com o espaço especial que o Fuelio usa depois de R$', () => {
   const v = N.lerArquivo(TXT.replace(' - Troca óleo\n - R$ 100,00', ' - R$\u00a0100,00'));
   assert.deepEqual([v.despesas[0].titulo, v.despesas[0].valor], ['', 100]);
+});
+
+test('CSV: preço de etanol vale mais que o "gasolina" sugerido, menos em veículo só a gasolina', () => {
+  const csv = (tanque) => N.lerArquivo(`"## Vehicle"\n"Name","Make","Model","Year","Tank1Type"\n"X","","","","${tanque}"\n"## Log"\n"Data","Odo (km)","Fuel (litres)","Price (optional)","Missed","FuelType","VolumePrice"\n"2026-03-01","900","10","46.7","0","101","4.67"\n"2023-01-01","300","10","48.9","0","101","4.89"\n`).abastecimentos.map((a) => a.combustivel);
+  assert.deepEqual(csv(700), ['gasolina', 'etanol']);
+  assert.deepEqual(csv(100), ['gasolina', 'gasolina']);
 });

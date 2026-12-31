@@ -18,9 +18,10 @@
     <div class="abas" id="veiculos" role="group" aria-label="Veículo"></div>
     <label class="so-leitor" for="periodo">Período</label>
     <select id="periodo"></select>
+    <button type="button" id="atualizar" data-acao="atualizar" hidden>Atualizar</button>
     <button type="button" id="abrir-dados">Dados e backup</button>
     <button type="button" id="novo" class="principal">Lançar</button>
-    <input type="file" id="arquivo" accept=".txt,.csv,.json,text/plain,text/csv" multiple hidden>
+    <input type="file" id="arquivo" accept=".txt,.csv,.zip,.json,text/plain,text/csv,application/zip,application/x-zip-compressed" multiple hidden>
   </div>
 </header>
 <p id="aviso" role="status" hidden></p>
@@ -31,6 +32,7 @@
 <script src="dados/dados.js"></script>
 <script src="js/nucleo.js"></script>
 <script src="js/armazem.js"></script>
+<script src="js/fuelio.js"></script>
 <script src="js/graficos.js"></script>
 <script src="js/lancar.js"></script>
 <script src="js/app.js"></script>

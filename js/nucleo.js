@@ -25,9 +25,11 @@
 
   // ---------- combustível ----------
   // O relatório .txt não informa o combustível; ele é deduzido pelo preço do litro.
-  // As faixas foram conferidas com o CSV do Fuelio de 2020 a 2022.
+  // As faixas seguem os backups do Fuelio: a gasolina ficou mais barata em 2020 e entre
+  // julho de 2022 e junho de 2023.
   function deduzirCombustivel(data, preco) {
-    return preco < (data < '2021-01-01' ? 4.3 : 5.2) ? 'etanol' : 'gasolina';
+    const corte = data < '2021-01-01' ? 3.4 : data >= '2022-07-01' && data < '2023-07-01' ? 4.5 : 5.2;
+    return preco < corte ? 'etanol' : 'gasolina';
   }
 
   // ---------- leitura do relatório .txt ----------
@@ -119,18 +121,21 @@
     if (!secoes.Vehicle || !secoes.Log) throw new Error('Este CSV não é uma exportação do Fuelio.');
     const ve = secoes.Vehicle.linhas[0];
     const cats = Object.fromEntries(((secoes.CostCategories || {}).linhas || []).map((c) => [c.CostTypeID, c.Name]));
-    const v = { nome: ve.Name.trim(), modelo: [ve.Make, ve.Model, ve.Year].map((s) => s.trim()).filter(Boolean).join(' '), abastecimentos: [], despesas: [], fuelio: null };
+    const v = { nome: ve.Name.trim(), modelo: [ve.Make, ve.Model, ve.Year].map((s) => s.trim()).filter(Boolean).join(' '), ativo: ve.Active !== '0', abastecimentos: [], despesas: [], fuelio: null };
+    const soGasolina = /^1\d\d$/.test(ve.Tank1Type);
     for (const r of secoes.Log.linhas) {
       const data = r.Data.slice(0, 10), litros = Number(r.Fuel), valor = Number(r.Price);
       const preco = Number(r.VolumePrice) || valor / litros;
-      const t = Number(r.FuelType);
+      const t = Number(r.FuelType), pelopreco = deduzirCombustivel(data, preco), lugar = (r.City || '').trim(), local = lugar.match(/^(.+?) - (.+)$/);
+      const cidade = local ? local[1].trim() : lugar.replace(/ -$/, '');
       v.abastecimentos.push({
-        data, km: Number(r.Odo), valor, preco, litros, perdido: r.Missed === '1', cidade: r.City || '', posto: '', obs: r.Notes || '',
-        combustivel: t >= 100 && t < 200 ? 'gasolina' : t >= 300 && t < 400 ? 'etanol' : deduzirCombustivel(data, preco),
+        data, km: Number(r.Odo), valor, preco, litros, perdido: r.Missed === '1', cidade: cidade === 'Sem nome' ? '' : cidade, posto: local && local[2].trim() !== 'Sem nome' ? local[2].trim() : '', obs: (r.Notes || '').trim(),
+        // O Fuelio sugere gasolina; com preço de etanol em carro flex, vale o preço.
+        combustivel: soGasolina ? 'gasolina' : t >= 300 && t < 400 ? 'etanol' : pelopreco,
       });
     }
     for (const r of (secoes.Costs || { linhas: [] }).linhas) {
-      if (r.isTemplate === '1' || r.isIncome === '1') continue;
+      if (r.isTemplate === '1' || (r.isIncome === '1' && Number(r.Cost))) continue;
       v.despesas.push({ data: r.Date.slice(0, 10), categoria: cats[r.CostTypeID] || 'Outros', titulo: r.CostTitle.trim(), valor: Number(r.Cost), km: Number(r.Odo) || null, obs: (r.Notes || '').trim() });
     }
     ordenar(v);

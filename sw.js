@@ -1,7 +1,7 @@
 // Faz o app abrir sem internet. Os registros não passam por aqui: ficam no navegador.
 // Abre pela cópia guardada e busca a versão nova em segundo plano, para a próxima abertura.
-const CACHE = 'rodacusto-v1';
-const ARQUIVOS = ['./', 'index.html', 'estilo.css', 'manifest.webmanifest', 'js/nucleo.js', 'js/armazem.js', 'js/graficos.js', 'js/lancar.js', 'js/app.js', 'icones/icone-192.png', 'icones/icone-512.png'];
+const CACHE = 'rodacusto-v2';
+const ARQUIVOS = ['./', 'index.html', 'estilo.css', 'manifest.webmanifest', 'js/nucleo.js', 'js/armazem.js', 'js/fuelio.js', 'js/graficos.js', 'js/lancar.js', 'js/app.js', 'icones/icone-192.png', 'icones/icone-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ARQUIVOS.map((a) => new Request(a, { cache: 'reload' })))).then(() => self.skipWaiting()));

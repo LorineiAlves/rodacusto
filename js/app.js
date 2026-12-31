@@ -1,7 +1,7 @@
 /* Tela do RodaCusto. */
 (function () {
   'use strict';
-  const N = window.Nucleo, A = window.Armazem, G = window.Graficos, esc = G.esc, $ = (s) => document.querySelector(s);
+  const N = window.Nucleo, A = window.Armazem, F = window.Fuelio, G = window.Graficos, esc = G.esc, $ = (s) => document.querySelector(s);
 
   // ---------- formatos ----------
   const nf = (d) => new Intl.NumberFormat('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -11,7 +11,7 @@
   const data = (s) => s.split('-').reverse().join('/');
   const MES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
   const mesAno = (s) => MES[Number(s.slice(5, 7)) - 1] + '/' + s.slice(2, 4);
-  const curto = (v) => v.nome.split(' ').slice(0, /^\d/.test(v.nome.split(' ')[1] || '') && !/\d\.\d/.test(v.nome.split(' ')[1]) ? 2 : 1).join(' ');
+  const curto = (v) => v.nome.split(' ').slice(0, /^\d/.test(v.nome.split(' ')[1] || '') && !/\d\.\d/.test(v.nome.split(' ')[1]) || v.nome.split(' ')[0].length < 3 ? 2 : 1).join(' ');
 
   // ---------- estado ----------
   const guardar = (k, v) => { try { localStorage.setItem('rodacusto.' + k, JSON.stringify(v)); return true; } catch (e) { return false; } };
@@ -21,18 +21,16 @@
   let veiculos = [], quem = 'todos', periodo = '12m', busca = '';
   const agora = new Date(), hoje = [agora.getFullYear(), String(agora.getMonth() + 1).padStart(2, '0'), String(agora.getDate()).padStart(2, '0')].join('-');
 
-  // Lê o que está gravado neste aparelho e completa com dados/dados.js, se existir.
+  // O que está gravado neste navegador manda. O arquivo dados/dados.js só completa: entra
+  // na primeira vez, quando traz um veículo que falta ou quando foi gerado de novo.
   function carregar() {
-    const salvo = pegar('estado', null);
-    estado = salvo && salvo.app === 'rodacusto' ? salvo : A.vazio();
-    for (const v of [...base, ...pegar('importados', [])]) {
-      if (v.nome in estado.removidos) continue;
-      try { estado = { ...estado, veiculos: A.trocar(estado.veiculos, A.comFuelio(estado.veiculos.find((x) => x.nome === v.nome), v)) }; } catch (e) { if (!e.antigo) throw e; }
-    }
+    const salvo = pegar('estado', null), marca = A.assinatura(base), vista = pegar('base', null);
+    estado = A.abrir(salvo, base, vista !== null && vista !== marca);
+    guardar('base', marca);
     usar();
   }
   function usar() {
-    veiculos = estado.veiculos;
+    veiculos = estado.veiculos.filter((v) => !A.inativo(estado, v.nome));
     if (quem !== 'todos' && !veiculos.some((v) => v.nome === quem)) quem = 'todos';
   }
   // Só troca o que está na tela se a gravação deu certo.
@@ -42,8 +40,11 @@
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     return true;
   }
-  const cor = (v) => `var(--veiculo${veiculos.indexOf(v) % 4})`;
+  const cor = (v) => `var(--veiculo${estado.veiculos.indexOf(v) % 5})`;
   const escolhidos = () => (quem === 'todos' ? veiculos : veiculos.filter((v) => v.nome === quem));
+  // Sem abastecer há 6 meses, o veículo provavelmente foi vendido ou está parado: conta no
+  // histórico, mas não em previsões e avisos.
+  const emUso = (v) => v.abastecimentos.length > 0 && v.abastecimentos[v.abastecimentos.length - 1].data >= N.maisMeses(hoje, -6);
   const analisaveis = () => escolhidos().filter((v) => v.abastecimentos.length > 1);
 
   function intervalo() {
@@ -60,6 +61,7 @@
     const nomes = veiculos.length > 1 ? [['todos', 'Todos'], ...veiculos.map((v) => [v.nome, curto(v)])] : veiculos.map((v) => [v.nome, curto(v)]);
     $('#veiculos').innerHTML = nomes.map(([id, n]) => `<button type="button" data-v="${esc(id)}" aria-pressed="${id === quem || nomes.length === 1}">${esc(n)}</button>`).join('');
     const anos = [...new Set(veiculos.flatMap((v) => [...v.abastecimentos, ...v.despesas].map((x) => x.data.slice(0, 4))))].sort().reverse();
+    if (/^\d{4}$/.test(periodo) && !anos.includes(periodo)) periodo = '12m'; // ano só de um veículo desativado ou removido
     $('#periodo').innerHTML = [['12m', 'Últimos 12 meses'], ['tudo', 'Todo o histórico'], ...anos.map((a) => [a, a])].map(([v, t]) => `<option value="${v}"${v === periodo ? ' selected' : ''}>${t}</option>`).join('');
   }
 
@@ -77,6 +79,7 @@
       const ant = N.somarResumos(rs.map((r) => N.resumo(r.veiculo, N.maisMeses(p.ini, -12), N.maisMeses(p.fim, -12))));
       if (ant.gasto > 0) { const d = t.gasto / ant.gasto - 1; var_ = `${pct(d)} ${d >= 0 ? 'a mais' : 'a menos'} que um ano antes`; }
     }
+    const ativos = rs.filter((r) => emUso(r.veiculo));
     const consumo = rs.filter((r) => r.nAbast && r.kml).map((r) => `${rs.length > 1 ? esc(curto(r.veiculo)) + ' ' : ''}${f1.format(r.kml)}`);
     return `<section class="cartao resumo">
       <div class="heroi"><h2>Custo real por km rodado</h2><p>${faixa(p)}</p><strong>${t.custoKm === null ? '–' : reais2(t.custoKm)} <small>/km</small></strong>
@@ -87,7 +90,7 @@
         <div><dt>Distância</dt><dd>${km(t.km)}<small>${km(t.km / meses)} por mês</small></dd></div>
         <div><dt>Combustível</dt><dd>${reais(t.combustivel)}<small>${t.gasto ? pct(t.combustivel / t.gasto) : '0%'} do gasto registrado</small></dd></div>
         <div><dt>Consumo médio (km/l)</dt><dd>${consumo.length > 1 ? `<span style="font-size:.8em">${consumo.join('<br>')}</span>` : consumo[0] || '–'}</dd></div>
-        <div><dt>Previsão para um mês típico</dt><dd>${reais(N.soma(rs, (r) => N.previsaoMes(r.veiculo)))}<small>pelo ritmo atual de uso</small></dd></div>
+        <div><dt>Previsão para um mês típico</dt><dd>${ativos.length ? reais(N.soma(ativos, (r) => N.previsaoMes(r.veiculo))) : '–'}<small>${ativos.length ? 'pelo ritmo atual de uso' : 'sem abastecer há mais de 6 meses'}</small></dd></div>
       </dl></section>`;
   }
 
@@ -102,7 +105,7 @@
       const m = x[0], c = x[x.length - 1], eco = (c.combustivelKm - m.combustivelKm) * m.km;
       if (eco > 0) a.push([`Rodar com ${esc(curto(m.veiculo))} em vez de ${esc(curto(c.veiculo))} poupou ${reais(eco)} em combustível`, `Cada km custa ${reais2(m.combustivelKm)} em combustível com um e ${reais2(c.combustivelKm)} com o outro, em ${km(m.km)} rodados.`]);
     }
-    for (const v of vs) {
+    for (const v of vs.filter(emUso)) {
       const s = N.saudeConsumo(v), n = esc(curto(v));
       if (!s) continue;
       if (s.variacao < -0.1) a.push([`${n} está rendendo ${pct(s.variacao)} menos que o normal`, `Comparação dos últimos 6 trechos com o histórico do mesmo combustível. Vale checar pneus, filtros e velas.`]);
@@ -110,7 +113,7 @@
     }
     const multas = vs.flatMap((v) => v.despesas).filter((d) => d.data >= p.ini && d.data <= p.fim && /multa/i.test(d.categoria));
     if (multas.length) a.push([`${reais(N.soma(multas, (d) => d.valor))} em multas`, `${multas.length} ${multas.length === 1 ? 'multa registrada' : 'multas registradas'} no período.`]);
-    const vencidas = vs.flatMap((v) => N.manutencoes(v, hoje, estado.ajustes).filter((m) => m.estado === 'vencida').map((m) => m.nome.toLowerCase() + ' (' + esc(curto(v)) + ')'));
+    const vencidas = vs.filter(emUso).flatMap((v) => N.manutencoes(v, hoje, estado.ajustes).filter((m) => m.estado === 'vencida').map((m) => m.nome.toLowerCase() + ' (' + esc(curto(v)) + ')'));
     if (vencidas.length) a.push([`${vencidas.length} ${vencidas.length === 1 ? 'manutenção passou' : 'manutenções passaram'} do prazo`, `Pelos registros: ${vencidas.join(', ')}. Se já foi feita, falta lançar.`]);
     return `<section class="cartao"><h2>O que chama atenção</h2><ul class="achados">${a.map(([t, d]) => `<li><b>${t}</b>${d}</li>`).join('')}</ul></section>`;
   }
@@ -134,7 +137,7 @@
       <div class="flex"><label class="campo">Etanol (R$/litro)<input inputmode="decimal" data-c="e" value="${f2.format(x.etanol.ultimo.preco)}"></label>
       <label class="campo">Gasolina (R$/litro)<input inputmode="decimal" data-c="g" value="${f2.format(x.gasolina.ultimo.preco)}"></label>
       <div class="veredito" aria-live="polite"></div></div>
-      <p class="nota">Rendimento típico: ${f1.format(x.etanol.kml)} km/l com etanol (${x.etanol.n} trechos) e ${f1.format(x.gasolina.kml)} km/l com gasolina (${x.gasolina.n} trechos). O relatório não informa o combustível; ele é deduzido pelo preço do litro.</p></section>`;
+      <p class="nota">Rendimento típico: ${f1.format(x.etanol.kml)} km/l com etanol (${x.etanol.n} trechos) e ${f1.format(x.gasolina.kml)} km/l com gasolina (${x.gasolina.n} trechos). Quando o Fuelio não informa o combustível, ou o preço não combina com ele, vale o preço do litro.</p></section>`;
   }
 
   function ligarFlex(sec) {
@@ -150,7 +153,7 @@
   }
 
   function secManutencao(vs) {
-    const l = vs.flatMap((v) => N.manutencoes(v, hoje, estado.ajustes).map((m) => ({ ...m, v })));
+    const l = vs.filter(emUso).flatMap((v) => N.manutencoes(v, hoje, estado.ajustes).map((m) => ({ ...m, v })));
     if (!l.length) return '';
     const ordem = { vencida: 0, proxima: 1, ok: 2 }, nomes = { vencida: 'Passou do prazo', proxima: 'Está perto', ok: 'Em dia' };
     l.sort((a, b) => ordem[a.estado] - ordem[b.estado] || b.uso - a.uso);
@@ -162,12 +165,17 @@
         `${data(m.ultima.data)}<small>${km(m.kmFeito)}</small>`, campo(m, 'km'), campo(m, 'meses')]))}</section>`;
   }
 
-  function secSistemas(vs, p) {
+  // Manutenção é esporádica: começa mostrando todo o histórico, com opção de ver só o período.
+  let manutencaoTudo = true;
+  function secSistemas(vs, periodoTopo) {
+    const escolher = periodo !== 'tudo', tudo = !escolher || manutencaoTudo, p = tudo ? { ini: '1990-01-01', fim: hoje } : periodoTopo, quando = tudo ? 'todo o histórico' : faixa(p);
+    if (!N.porSistema(vs, '1990-01-01', hoje).length) return '';
     const l = N.porSistema(vs, p.ini, p.fim);
-    if (!l.length) return '';
     const itens = vs.flatMap((v) => v.despesas.filter((d) => d.data >= p.ini && d.data <= p.fim && d.valor && N.grupoDespesa(d) === 'manutencao').map((d) => ({ ...d, v }))).sort((a, b) => b.data.localeCompare(a.data));
-    return `<section class="cartao meia"><h2>Manutenção por parte do veículo</h2><p class="sub">${reais(N.soma(l, (x) => x.valor))} em ${itens.length} ${itens.length === 1 ? 'registro' : 'registros'}, ${faixa(p)}</p>
+    return `<section class="cartao meia" id="manutencao"><h2>Manutenção por parte do veículo</h2><p class="sub">${reais(N.soma(l, (x) => x.valor))} em ${itens.length} ${itens.length === 1 ? 'registro' : 'registros'}, ${quando}</p>
+      ${escolher ? `<div class="abas" role="group" aria-label="Período da manutenção"><button type="button" data-manut="tudo" aria-pressed="${tudo}">Todo o histórico</button><button type="button" data-manut="periodo" aria-pressed="${!tudo}">${faixa(periodoTopo)}</button></div>` : ''}
       <div class="barras">${l.map((x) => `<span>${x.nome}</span><div style="width:${x.valor / l[0].valor * 100}%"></div><span>${reais(x.valor)}</span>`).join('')}</div>
+      <p class="nota">${l.length ? '' : 'Nenhuma manutenção lançada neste período. '}Soma serviços, peças e acessórios. Não entram combustível, IPVA, licenciamento, seguro e multas.</p>
       <details><summary>Ver os registros somados</summary>${tabela([['Data'], ['Serviço'], ['Valor', 1]], itens.map((d) => [data(d.data), `${esc(d.titulo || d.categoria)}<small>${esc(N.sistemaDespesa(d) + (vs.length > 1 ? ' · ' + curto(d.v) : ''))}</small>`, reais2(d.valor)]))}</details></section>`;
   }
 
@@ -226,6 +234,7 @@
     $('#novo').hidden = $('#veiculos').hidden = $('#periodo').hidden = !veiculos.length;
     document.body.classList.toggle('tem-lancar', !!veiculos.length);
     graficos = [];
+    if (!veiculos.length && estado.veiculos.length) { $('#painel').innerHTML = '<div class="cartao vazio"><h2>Todos os veículos estão desativados</h2><p>Reative um deles para ver os números.</p><p class="acoes"><button type="button" data-acao="dados" class="principal">Ver veículos</button></p></div>'; return; }
     if (!veiculos.length) { $('#painel').innerHTML = '<div class="cartao vazio"><h2>Vamos começar</h2><p>Traga seu histórico do Fuelio ou de um backup do RodaCusto, ou cadastre um veículo do zero.</p><p class="acoes"><button type="button" data-acao="arquivo" class="principal">Escolher arquivo</button><button type="button" data-acao="veiculo">Cadastrar veículo</button></p></div>'; return; }
     const secRegistros = `<section class="cartao"><div class="cabeca"><div><h2>Registros</h2><p class="sub" id="contagem"></p></div><input class="busca" type="search" placeholder="Buscar em todo o histórico" aria-label="Buscar nos registros" value="${esc(busca)}"></div><p class="nota" style="margin:0 0 8px">Toque em um registro para editar ou apagar.</p><div class="lista" id="registros"></div></section>`;
     if (!analisaveis().length) { $('#painel').innerHTML = '<div class="cartao vazio"><h2>Quase lá</h2><p>Os cálculos aparecem a partir do segundo abastecimento.</p></div>' + secRegistros; pintarRegistros(); return; }
@@ -257,12 +266,72 @@
   $('#arquivo').addEventListener('change', async (e) => {
     const msgs = []; let novo = estado;
     for (const a of e.target.files) {
-      try { const r = A.receber(novo, await a.text()); novo = r.estado; msgs.push(r.texto); } catch (x) { msgs.push(`${a.name}: ${x.message}`); }
+      try { for (const c of await F.abrir(a)) { const r = A.receber(novo, c.texto, c.em); novo = r.estado; msgs.push(r.texto); } } catch (x) { msgs.push(`${a.name}: ${x.message}`); }
     }
     e.target.value = '';
     if (novo !== estado && !mudar(novo)) msgs.splice(0, msgs.length, 'O navegador não conseguiu gravar neste aparelho. Nada foi alterado.');
     $('#dados').close(); avisar(msgs.join(' ')); scrollTo(0, 0);
   });
+
+  // ---------- pasta de backups do Fuelio (só no PC) ----------
+  let pasta = null, lendo = false, achados = [];
+  const quando = (em) => { const d = new Date(em); return `${d.toLocaleDateString('pt-BR')} às ${d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`; };
+  const mostrarBotao = () => { $('#atualizar').hidden = !pasta; $('#atualizar').disabled = lendo; $('#atualizar').textContent = lendo ? 'Atualizando…' : 'Atualizar'; };
+
+  // "gesto": a pessoa clicou, então o navegador pode pedir a permissão de leitura.
+  async function atualizar(gesto) {
+    if (!pasta || lendo) return;
+    lendo = true; mostrarBotao();
+    try {
+      if ((await pasta.queryPermission({ mode: 'read' })) !== 'granted') {
+        if (!gesto) return;
+        if ((await pasta.requestPermission({ mode: 'read' })) !== 'granted') { avisar('Sem permissão para ler a pasta do Fuelio. Clique em Atualizar e escolha permitir.'); return; }
+      }
+      const l = await F.ler(pasta), marcados = pegar('sincronizar', {});
+      if (l.some((x) => !(x.chave in marcados))) { if (gesto) escolherVeiculos(l); return; }
+      aplicar(l.filter((x) => marcados[x.chave]), gesto);
+    } catch (x) {
+      if (gesto) avisar(x.name === 'NotFoundError' ? 'A pasta do Fuelio não foi encontrada. Confira se o Google Drive está aberto no PC.' : x.message);
+    } finally { lendo = false; mostrarBotao(); }
+  }
+
+  // "novos": veículos recém-marcados, que voltam mesmo se já tinham sido removidos daqui.
+  function aplicar(l, gesto, novos = []) {
+    let novo = estado; const partes = [], erros = [];
+    for (const x of l) {
+      try {
+        if (!novos.includes(x.chave) && N.lerArquivo(x.texto).nome in estado.removidos) continue;
+        const r = A.receber(novo, x.texto, x.em); novo = r.estado;
+        if (r.novos || r.sairam) partes.push(`${r.nome}: ${[r.novos && `${r.novos} ${r.novos === 1 ? 'novo' : 'novos'}`, r.sairam && `${r.sairam} ${r.sairam === 1 ? 'alterado ou apagado' : 'alterados ou apagados'} no Fuelio`].filter(Boolean).join(', ')}.`);
+      } catch (e) { if (!e.antigo) erros.push(`${x.nome}: ${e.message}`); }
+    }
+    if (novo !== estado && !mudar(novo)) { avisar('O navegador não conseguiu gravar neste aparelho. Nada foi alterado.'); return; }
+    lembrar();
+    if (gesto || partes.length || erros.length) avisar([l.length ? `Backup do Fuelio de ${quando(Math.max(...l.map((x) => x.em)))}.` : 'Nenhum veículo escolhido.', l.length && !partes.length && !erros.length ? 'Nada novo desde a última vez.' : '', ...partes, ...erros].filter(Boolean).join(' '));
+  }
+
+  async function escolherPasta() {
+    try {
+      pasta = await F.achar(await window.showDirectoryPicker({ id: 'fuelio', mode: 'read' }));
+      await F.lembrar(pasta); guardar('sincronizar', {}); mostrarBotao();
+      escolherVeiculos(await F.ler(pasta));
+    } catch (x) { if (x.name !== 'AbortError') { jd.close(); avisar(x.message); } }
+  }
+
+  function escolherVeiculos(l) {
+    achados = l; const marcados = pegar('sincronizar', {});
+    jd.innerHTML = `<div class="cabeca"><h2>Veículos do Fuelio</h2><button type="button" class="fechar" data-acao="fechar" aria-label="Fechar">✕</button></div>
+      <p class="sub">Marque os que você quer acompanhar no RodaCusto. Desmarcar só interrompe a atualização, não apaga nada.</p>
+      <form id="f-pasta" class="escolha">${l.map((x) => {
+        const v = N.lerArquivo(x.texto), a = v.abastecimentos, u = a[a.length - 1];
+        const sim = x.chave in marcados ? marcados[x.chave] : v.ativo || estado.veiculos.some((y) => y.nome === v.nome);
+        return `<label><input type="checkbox" name="${x.chave}"${sim ? ' checked' : ''}><span>${esc(v.nome)}<small>${a.length} abastecimentos, ${v.despesas.length} despesas${u ? ', último em ' + data(u.data) : ''}${v.ativo ? '' : ' · inativo no Fuelio'}</small></span></label>`;
+      }).join('')}<div class="acoes"><button type="submit" class="principal">Trazer para o RodaCusto</button></div></form>`;
+    if (!jd.open) jd.showModal();
+  }
+  async function esquecerPasta() {
+    await F.esquecer(); pasta = null; guardar('sincronizar', {}); mostrarBotao(); jd.close(); avisar('Pasta do Fuelio desconectada. Os registros continuam aqui.');
+  }
 
   // ---------- lançar ----------
   const ctx = {
@@ -290,10 +359,11 @@
   function abrirDados(foco) {
     const b = pegar('backup', 0);
     jd.innerHTML = `<div class="cabeca"><h2>Dados e backup</h2><button type="button" class="fechar" data-acao="fechar" aria-label="Fechar">✕</button></div>
-      <h3>Backup</h3><p class="sub">Os registros ficam só neste aparelho. O backup protege contra perda e leva os dados para outro aparelho. ${b ? 'Último: ' + new Date(b).toLocaleDateString('pt-BR') + '.' : 'Nenhum foi feito ainda.'}</p>
-      <div class="acoes"><button type="button" class="principal" data-acao="backup"${veiculos.length ? '' : ' disabled'}>Fazer backup</button><button type="button" data-acao="arquivo">Abrir backup ou Fuelio</button></div>
+      ${F.suporta() ? `<h3>Backup automático do Fuelio</h3>${pasta ? `<p class="sub">Pasta conectada: ${esc(pasta.name)}. O botão Atualizar busca o que há de novo.</p><div class="acoes"><button type="button" class="principal" data-acao="atualizar">Atualizar</button><button type="button" data-acao="veiculos">Escolher veículos</button><button type="button" data-acao="desconectar">Desconectar</button></div>` : '<p class="sub">Escolha uma vez a pasta <b>Meu Drive › Android › Fuelio › sync</b>. Depois, basta clicar em Atualizar.</p><div class="acoes"><button type="button" class="principal" data-acao="pasta">Escolher pasta</button></div>'}` : ''}
+      <h3>Backup do RodaCusto</h3><p class="sub">Os registros ficam só neste aparelho. O backup protege contra perda e leva os dados para outro aparelho. ${b ? 'Último: ' + new Date(b).toLocaleDateString('pt-BR') + '.' : 'Nenhum foi feito ainda.'}</p>
+      <div class="acoes"><button type="button" class="principal" data-acao="backup"${estado.veiculos.length ? '' : ' disabled'}>Fazer backup</button><button type="button" data-acao="arquivo">Abrir backup ou Fuelio</button></div>
       <p class="nota">Abrir um backup junta os dados dos dois aparelhos, sem duplicar.</p>
-      <h3>Veículos</h3><ul class="veiculos">${veiculos.map((v) => `<li><span>${esc(v.nome)}<small>${v.abastecimentos.length} abastecimentos, ${v.despesas.length} despesas</small></span><button type="button" data-remover="${esc(v.nome)}">Remover</button></li>`).join('')}</ul>
+      <h3>Veículos</h3><p class="sub">Desativar tira o veículo das telas e das contas, sem apagar o histórico. Remover apaga os registros.</p><ul class="veiculos">${estado.veiculos.map((v) => { const fora = A.inativo(estado, v.nome); return `<li${fora ? ' class="inativo"' : ''}><span>${esc(v.nome)}<small>${fora ? 'Desativado · ' : ''}${v.abastecimentos.length} abastecimentos, ${v.despesas.length} despesas</small></span><span class="botoes"><button type="button" data-ativar="${esc(v.nome)}" data-sim="${fora ? 1 : ''}" aria-label="${fora ? 'Reativar' : 'Desativar'} ${esc(v.nome)}">${fora ? 'Reativar' : 'Desativar'}</button><button type="button" data-remover="${esc(v.nome)}">Remover</button></span></li>`; }).join('')}</ul>
       <form class="grade" id="f-veiculo"><label class="campo">Novo veículo<input name="nome" autocomplete="off" placeholder="Ex.: Biz 125"></label><label class="campo">Modelo e ano (opcional)<input name="modelo" autocomplete="off"></label><p class="erro inteira" role="alert"></p><div class="acoes inteira"><button type="submit">Cadastrar</button></div></form>`;
     if (!jd.open) jd.showModal();
     if (foco) jd.querySelector('[name=nome]').focus();
@@ -311,18 +381,34 @@
   }
   // Lembrete quando há lançamentos feitos aqui e o último backup tem mais de 30 dias.
   function lembrar() {
-    const b = pegar('backup', 0), novos = veiculos.flatMap((v) => [...v.abastecimentos, ...v.despesas]).filter((r) => r.alterado > b);
+    const b = pegar('backup', 0), novos = estado.veiculos.flatMap((v) => [...v.abastecimentos, ...v.despesas]).filter((r) => r.alterado > b);
     $('#abrir-dados').classList.toggle('pendente', novos.length > 0 && Math.min(...novos.map((r) => r.alterado)) < Date.now() - 30 * 864e5);
     $('#abrir-dados').title = $('#abrir-dados').matches('.pendente') ? 'Há lançamentos sem backup há mais de 30 dias' : '';
   }
   $('#abrir-dados').addEventListener('click', () => abrirDados());
   document.addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.acao === 'arquivo') $('#arquivo').click();
+    if (b.dataset.manut) {
+      manutencaoTudo = b.dataset.manut === 'tudo';
+      const q = $('#manutencao'), classe = q.className, aberto = q.querySelector('details').open;
+      q.outerHTML = secSistemas(analisaveis(), intervalo());
+      $('#manutencao').className = classe; $('#manutencao details').open = aberto;
+      $(`[data-manut=${b.dataset.manut}]`).focus({ preventScroll: true });
+    } else if (b.dataset.acao === 'arquivo') $('#arquivo').click();
+    else if (b.dataset.acao === 'pasta') escolherPasta();
+    else if (b.dataset.acao === 'atualizar') { jd.close(); atualizar(true); }
+    else if (b.dataset.acao === 'veiculos') F.ler(pasta).then(escolherVeiculos).catch(() => { jd.close(); avisar('Clique em Atualizar para liberar a leitura da pasta e tente de novo.'); });
+    else if (b.dataset.acao === 'desconectar') esquecerPasta();
     else if (b.dataset.acao === 'veiculo') abrirDados(true);
+    else if (b.dataset.acao === 'dados') abrirDados();
     else if (b.dataset.acao === 'fechar') jd.close();
     else if (b.dataset.acao === 'backup') fazerBackup();
-    else if (b.dataset.remover) {
+    else if (b.dataset.ativar) {
+      const nome = b.dataset.ativar, topo = jd.scrollTop;
+      if (!mudar(A.ativar(estado, nome, !!b.dataset.sim))) return;
+      abrirDados(); jd.scrollTop = topo;
+      [...jd.querySelectorAll('[data-ativar]')].find((x) => x.dataset.ativar === nome).focus({ preventScroll: true });
+    } else if (b.dataset.remover) {
       if (!b.dataset.certeza) { b.dataset.certeza = 1; b.textContent = 'Remover com tudo?'; return; }
       if (mudar(A.removerVeiculo(estado, b.dataset.remover))) abrirDados();
     } else if (b.dataset.editar) {
@@ -332,6 +418,12 @@
   });
   jd.addEventListener('submit', (e) => {
     e.preventDefault(); const f = e.target.elements;
+    if (e.target.id === 'f-pasta') {
+      const antes = pegar('sincronizar', {}), marcados = Object.fromEntries(achados.map((x) => [x.chave, f[x.chave].checked]));
+      guardar('sincronizar', marcados); jd.close();
+      aplicar(achados.filter((x) => marcados[x.chave]), true, achados.filter((x) => marcados[x.chave] && !antes[x.chave]).map((x) => x.chave)); scrollTo(0, 0);
+      return;
+    }
     try {
       const nome = f.nome.value.trim(); if (!mudar(A.novoVeiculo(estado, nome, f.modelo.value))) throw new Error('O navegador não conseguiu gravar neste aparelho.');
       quem = nome; pintar(); jd.close(); avisar(`${nome} cadastrado. Agora lance o primeiro abastecimento.`);
@@ -351,6 +443,7 @@
   addEventListener('storage', (e) => { if (e.key === 'rodacusto.estado' && e.newValue) { estado = JSON.parse(e.newValue); usar(); pintar(); } });
 
   carregar(); pintar(); lembrar();
+  if (F.suporta()) F.lembrada().then((p) => { if (p) { pasta = p; mostrarBotao(); atualizar(false); } });
   const pedido = new URLSearchParams(location.search).get('lancar');
   if (pedido) { history.replaceState(null, '', location.pathname); lancar(pedido === 'despesas' ? 'despesas' : 'abastecimentos'); }
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});

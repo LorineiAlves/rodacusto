@@ -39,21 +39,30 @@
 
   // Coloca um relatório do Fuelio por cima do que já existe, sem tocar no que foi lançado,
   // editado ou apagado aqui.
-  function comFuelio(atual, bruto) {
+  function comFuelio(atual, bruto, em) {
     const novo = normalizar(bruto);
+    if (em) novo.sinc = em;
     if (!atual) return novo;
     const dn = doFuelio(novo), da = doFuelio(atual);
     // Relatório que termina antes do que já temos: só entra o que é anterior ao nosso primeiro
     // registro. Dentro do período já coberto, vale o relatório mais novo.
-    const antigo = da.length > 0 && dn[dn.length - 1] < da[da.length - 1];
+    // Backup automático ("em" = hora em que foi gerado): o mais recente traz tudo e manda.
+    const recente = em > 0 && atual.sinc > 0 && em > atual.sinc;
+    if (atual.sinc && !recente) {
+      // Depois de sincronizar, outro arquivo só acrescenta o que é mais novo.
+      const depois = (l) => l.filter((r) => r.data > da[da.length - 1]);
+      if (em || !LISTAS.some((l) => depois(novo[l]).length)) { const e = new Error('Nada novo: os dados já vêm de um backup igual ou mais recente do Fuelio.'); e.antigo = true; throw e; }
+      return comFuelio({ ...atual, sinc: 0 }, { ...bruto, abastecimentos: depois(novo.abastecimentos), despesas: depois(novo.despesas) });
+    }
+    const antigo = !recente && da.length > 0 && dn[dn.length - 1] < da[da.length - 1];
     if (antigo && !(dn[0] < da[0])) {
       const e = new Error(`Nada novo: este período já está coberto pelos dados atuais, que vão até ${da[da.length - 1].split('-').reverse().join('/')}.`);
       e.antigo = true; throw e;
     }
-    const s = { ...atual, modelo: novo.modelo || atual.modelo };
+    const s = { ...atual, modelo: novo.modelo || atual.modelo, ...(em ? { sinc: em } : {}) };
     for (const lista of LISTAS) {
       const antes = new Map(atual[lista].map((r) => [r.id, r]));
-      const fica = atual[lista].filter((r) => antigo || r.alterado || r.data < dn[0]);
+      const fica = atual[lista].filter((r) => antigo || r.alterado || (!recente && r.data < dn[0]));
       const ids = new Set(fica.map((r) => r.id));
       const meus = fica.filter((r) => r.alterado);
       // O mesmo registro lançado aqui e no Fuelio conta uma vez; cada um daqui absorve no máximo um.
@@ -109,7 +118,7 @@
   }
 
   // Recebe qualquer arquivo aceito e devolve o novo estado e uma frase do que aconteceu.
-  function receber(estado, texto) {
+  function receber(estado, texto, em) {
     if (/^\uFEFF?\s*\{/.test(texto)) {
       const b = lerBackup(texto.replace(/^\uFEFF/, '')), conta = (e) => N.soma(e.veiculos, (v) => v.abastecimentos.length + v.despesas.length);
       const novo = juntar(estado, b), dif = conta(novo) - conta(estado);
@@ -124,10 +133,11 @@
     }
     if (!v.abastecimentos.length && !v.despesas.length) throw new Error('O arquivo não tem registros.');
     const removidos = { ...estado.removidos }; delete removidos[v.nome];
-    const novo = { ...estado, removidos, veiculos: trocar(estado.veiculos, { ...comFuelio(estado.veiculos.find((x) => x.nome === v.nome), v), ...(v.nome in estado.removidos ? { criado: Date.now() } : {}) }) };
+    const novo = { ...estado, removidos, veiculos: trocar(estado.veiculos, { ...comFuelio(estado.veiculos.find((x) => x.nome === v.nome), v, em), ...(v.nome in estado.removidos ? { criado: Date.now() } : {}) }) };
     const ids = (e) => LISTAS.flatMap((l) => ((e.veiculos.find((x) => x.nome === v.nome) || {})[l] || []).map((r) => r.id));
     const antes = new Set(ids(estado)), novos = ids(novo).filter((i) => !antes.has(i)).length, lidos = v.abastecimentos.length + v.despesas.length;
-    return { estado: novo, texto: `${v.nome}: ${lidos} registros no arquivo, ${novos} ${novos === 1 ? 'novo' : 'novos'}, ${lidos - novos} já existiam ou estavam cobertos (não duplicados).` };
+    const depois = new Set(ids(novo)), sairam = [...antes].filter((i) => !depois.has(i)).length;
+    return { estado: novo, nome: v.nome, novos, sairam, texto: `${v.nome}: ${lidos} registros no arquivo, ${novos} ${novos === 1 ? 'novo' : 'novos'}, ${lidos - novos} já existiam ou estavam cobertos (não duplicados).${sairam ? ` ${sairam} ${sairam === 1 ? 'saiu' : 'saíram'} por não estar mais no relatório.` : ''}` };
   }
 
   const trocar = (l, v) => (l.some((x) => x.nome === v.nome) ? l.map((x) => (x.nome === v.nome ? v : x)) : [...l, v]);
@@ -152,7 +162,12 @@
     if (estado.veiculos.some((v) => N.semAcento(v.nome) === N.semAcento(nome))) throw new Error('Já existe um veículo com esse nome.');
     return { ...estado, veiculos: [...estado.veiculos, { nome, modelo: modelo.trim(), criado: agora, apagados: {}, abastecimentos: [], despesas: [] }] };
   }
-  const removerVeiculo = (estado, nome, agora = Date.now()) => ({ ...estado, removidos: { ...estado.removidos, [nome]: agora }, veiculos: estado.veiculos.filter((v) => v.nome !== nome) });
+  const removerVeiculo = (estado, nome, agora = Date.now()) => ({ ...(inativo(estado, nome) ? ativar(estado, nome, true, agora) : estado), removidos: { ...estado.removidos, [nome]: agora }, veiculos: estado.veiculos.filter((v) => v.nome !== nome) });
+
+  // Desativado: some das telas e das contas, mas os registros ficam e continuam sendo atualizados.
+  // Fica em "ajustes" para ir junto no backup, valendo a escolha mais recente.
+  const inativo = (estado, nome) => !!(estado.ajustes['inativo|' + nome] || {}).sim;
+  const ativar = (estado, nome, sim, agora = Date.now()) => ({ ...estado, ajustes: { ...estado.ajustes, ['inativo|' + nome]: { sim: !sim, em: agora } } });
 
   // Confere um abastecimento antes de gravar. Devolve {campo, texto} ou null.
   function problema(v, r) {
@@ -173,7 +188,21 @@
     return Math.abs(r.km - esperado) > 3000 ? `${f(r.km)} km está longe do esperado para essa data (perto de ${f(esperado)} km). Confira o veículo e o odômetro.` : null;
   }
 
+  const assinatura = (base) => { const t = JSON.stringify(base); let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return t.length + ':' + h; };
+
+  // Monta o estado ao abrir o app. "baseNova" diz que dados.js mudou desde a última vez.
+  function abrir(salvo, base, baseNova) {
+    let e = salvo && salvo.app === 'rodacusto' ? salvo : vazio();
+    for (const v of base) {
+      if (v.nome in e.removidos) continue;
+      const atual = e.veiculos.find((x) => x.nome === v.nome);
+      if (atual && !baseNova) continue;
+      try { e = { ...e, veiculos: trocar(e.veiculos, comFuelio(atual, v)) }; } catch (x) { if (!x.antigo) throw x; }
+    }
+    return e;
+  }
+
   const repetida = (v, r) => v.despesas.some((d) => d.id !== r.id && d.data === r.data && d.valor === r.valor && N.semAcento(d.titulo) === N.semAcento(r.titulo));
 
-  return { repetida, suspeito, vazio, normalizar, comFuelio, juntar, gerarBackup, lerBackup, receber, gravar, apagar, novoVeiculo, removerVeiculo, problema, trocar };
+  return { inativo, ativar, assinatura, abrir, repetida, suspeito, vazio, normalizar, comFuelio, juntar, gerarBackup, lerBackup, receber, gravar, apagar, novoVeiculo, removerVeiculo, problema, trocar };
 });

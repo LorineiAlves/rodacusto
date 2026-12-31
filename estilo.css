@@ -3,7 +3,7 @@
   --fundo: #f4f5f7; --cartao: #ffffff; --tinta: #191919; --tinta2: #5f6368; --grade: #e7e7e7; --eixo: #c2c2c2;
   --borda: rgba(11, 11, 11, .1); --realce: #1b64be; --acao: #1b64be; --lavagem: #eaf2fd;
   --combustivel: #257de0; --manutencao: #f47230; --fixos: #00b894;
-  --veiculo0: #6a4ce2; --veiculo1: #f2a600; --veiculo2: #00b894; --veiculo3: #ec4647;
+  --veiculo0: #6a4ce2; --veiculo1: #f2a600; --veiculo2: #00b894; --veiculo3: #ec4647; --veiculo4: #257de0;
   --bom: #006c10; --atencao: #fbb315; --critico: #dc3c3d; --ruim: #b3261e;
 }
 @media (prefers-color-scheme: dark) {
@@ -12,7 +12,7 @@
     --fundo: #0b0b0b; --cartao: #191919; --tinta: #efefef; --tinta2: #a3a3a3; --grade: #303030; --eixo: #474747;
     --borda: rgba(255, 255, 255, .1); --realce: #84b9f3; --acao: #2370cd; --lavagem: #14263b;
     --combustivel: #338ced; --manutencao: #e76624; --fixos: #00a888;
-    --veiculo0: #9887ef; --veiculo1: #d28e05; --veiculo2: #00a888; --veiculo3: #eb6263;
+    --veiculo0: #9887ef; --veiculo1: #d28e05; --veiculo2: #00a888; --veiculo3: #eb6263; --veiculo4: #338ced;
     --bom: #53c556; --ruim: #f08a84;
   }
 }
@@ -28,8 +28,8 @@ body { margin: 0; background: var(--fundo); color: var(--tinta); font: 15px/1.5 
 button, select, input { font: inherit; color: inherit; }
 .abas button { border: 0; background: none; padding: 5px 12px; border-radius: 7px; cursor: pointer; color: var(--tinta2); }
 .abas button[aria-pressed=true] { background: var(--cartao); color: var(--tinta); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, .15); }
-#abrir-dados, select, .campo input, .busca, .acoes button, .veiculos button { border: 1px solid var(--eixo); background: var(--cartao); border-radius: 8px; padding: 6px 10px; min-height: 36px; }
-#abrir-dados, .acoes button, .veiculos button { cursor: pointer; }
+#abrir-dados, #atualizar, select, .campo input, .busca, .acoes button, .veiculos button { border: 1px solid var(--eixo); background: var(--cartao); border-radius: 8px; padding: 6px 10px; min-height: 36px; }
+#abrir-dados, #atualizar, .acoes button, .veiculos button { cursor: pointer; }
 .principal, .acoes .principal { background: var(--acao); border: 1px solid var(--acao); color: #fff; font-weight: 600; border-radius: 8px; padding: 6px 16px; min-height: 36px; cursor: pointer; }
 .pendente::after { content: ""; display: inline-block; width: 8px; height: 8px; margin-left: 7px; border-radius: 50%; background: var(--atencao); }
 button:disabled { opacity: .5; cursor: default; }
@@ -67,6 +67,7 @@ svg text { fill: var(--tinta2); font-size: 12px; font-variant-numeric: tabular-n
 .comp { display: grid; gap: 18px; }
 .comp header { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 6px; } .comp header span:last-child { font-weight: 600; white-space: nowrap; }
 .pilha { display: flex; gap: 2px; height: 22px; } .pilha span { border-radius: 0; min-width: 2px; } .pilha span:last-child { border-radius: 0 4px 4px 0; }
+#manutencao .abas { width: max-content; max-width: 100%; margin: 0 0 14px; }
 .barras { display: grid; grid-template-columns: max-content 1fr max-content; gap: 10px 12px; align-items: center; font-size: 14px; }
 .barras div { height: 16px; border-radius: 0 4px 4px 0; background: var(--manutencao); min-width: 2px; } .barras span:nth-child(3n) { font-variant-numeric: tabular-nums; }
 
@@ -111,9 +112,12 @@ dialog h2 { font-size: 18px; } dialog h3 { font-size: 15px; margin: 22px 0 2px; 
 }
 @media (max-width: 520px) {
   .topo { position: static; }
-  .filtros, .abas { width: 100%; } .abas button { flex: 1; padding: 8px 4px; } .filtros select, #abrir-dados { flex: 1; min-height: 42px; }
+  .filtros, .abas { width: 100%; } .abas button { flex: 1; padding: 8px 4px; } .filtros select, #abrir-dados, #atualizar { flex: 1; min-height: 42px; }
   #novo { position: fixed; z-index: 6; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); min-height: 54px; padding: 0 26px; font-size: 17px; border-radius: 27px; box-shadow: 0 4px 16px rgba(0, 0, 0, .35); } .tem-lancar main { padding-bottom: 96px; }
   dialog { margin: auto 0 0; width: 100vw; max-width: none; border-radius: 16px 16px 0 0; padding: 18px 16px calc(18px + env(safe-area-inset-bottom)); }
   .cartao { padding: 16px; } main { padding: 12px 10px 48px; gap: 12px; }
   .numeros { grid-template-columns: repeat(2, minmax(0, 1fr)); } .numeros dd { font-size: 21px; } .heroi strong { font-size: 52px; }
 }
+.escolha label { display: flex; gap: 10px; align-items: center; min-height: 44px; cursor: pointer; } .escolha input { width: 20px; height: 20px; flex: none; } .escolha small { display: block; color: var(--tinta2, inherit); }
+#atualizar[disabled] { opacity: .6; cursor: default; }
+.veiculos .botoes { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; flex: none; max-width: 60%; } .veiculos .inativo > span:first-child { color: var(--tinta2); }
